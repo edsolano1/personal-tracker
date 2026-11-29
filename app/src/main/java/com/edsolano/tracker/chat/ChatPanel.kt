@@ -38,6 +38,15 @@ class ChatPanel(private val activity: Activity) {
     private companion object {
         const val HOME = "https://claude.ai/code"
         val TABS = listOf("money" to "App & money", "shopping" to "Shopping")
+        // The chat each tab opens, found by its title in the claude.ai/code list (his ask, Nov 29:
+        // the button should go straight to this chat or the Shopping one, not the Claude home screen).
+        // The app can't learn a chat's link any other way; once it opens one, the tab remembers it.
+        val CHAT = mapOf("money" to "personal-tracker", "shopping" to "shopping")
+        // Their links, read off the claude.ai/code list on Nov 29. Used first; the title search
+        // above is the fallback if a chat is ever replaced.
+        val LINK = mapOf("money" to "https://claude.ai/code/session_0191yEU76TXXDrvCFctfdp9j",
+                         "shopping" to "https://claude.ai/code/session_0191yEU7wXn8cAeyw6mBmv7G")
+        const val LINKS_SET = 2  // bump to drop chats the tabs remembered before LINK changed
         // Sign-in and the chat itself stay inside; any other link (a store, an article) opens outside.
         val INSIDE = listOf("claude.ai", "claude.com", "anthropic.com", "google.com", "gstatic.com", "googleusercontent.com", "apple.com")
         // claude.ai pages that are part of signing in. Before 0.13.1 the tab remembered these
@@ -56,6 +65,7 @@ class ChatPanel(private val activity: Activity) {
     private var current = prefs.getString("tab", TABS[0].first) ?: TABS[0].first
     private val host = FrameLayout(activity)
     private val dialog: Dialog by lazy { build() }
+    private val picked = mutableSetOf<String>()  // tabs that already jumped to their chat this run
 
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
@@ -66,8 +76,14 @@ class ChatPanel(private val activity: Activity) {
         return u.host != "claude.ai" || AUTH.any { p == it || p.startsWith("$it/") || p.startsWith("$it?") }
     }
 
-    private fun startUrl(key: String): String =
-        prefs.getString("url-$key", null)?.takeUnless { isAuth(it) } ?: HOME
+    private fun startUrl(key: String): String {
+        if (prefs.getInt("links-set", 0) < LINKS_SET) {
+            // Before 0.13.2 a tab could have remembered the home list or the wrong chat; start clean.
+            prefs.edit().apply { TABS.forEach { remove("url-${it.first}") } }.putInt("links-set", LINKS_SET).apply()
+        }
+        return prefs.getString("url-$key", null)?.takeIf { "/code/session_" in it && !isAuth(it) }
+            ?: LINK[key] ?: HOME
+    }
 
     fun open(tab: String?) {
         // A tab left on Google's sign-in hand-off page is stuck; start it over from its chat.
@@ -176,15 +192,45 @@ class ChatPanel(private val activity: Activity) {
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                    if (url.startsWith("https://claude.ai/") && !isAuth(url)) prefs.edit().putString("url-$key", url).apply()
+                    if (url.startsWith("https://claude.ai/code/session_") && !isAuth(url)) {
+                        prefs.edit().putString("url-$key", url).apply()
+                        picked += key
+                    }
                 }
 
-                // Write the sign-in cookie to disk now, so it survives the app being closed.
-                override fun onPageFinished(view: WebView, url: String) { CookieManager.getInstance().flush() }
+                override fun onPageFinished(view: WebView, url: String) {
+                    // Write the sign-in cookie to disk now, so it survives the app being closed.
+                    CookieManager.getInstance().flush()
+                    if (key !in picked && Uri.parse(url).let { it.host == "claude.ai" && it.path.orEmpty().trimEnd('/') == "/code" }) {
+                        picked += key
+                        view.evaluateJavascript(pickScript(CHAT[key] ?: return), null)
+                    }
+                }
             }
             loadUrl(startUrl(key))
         }
     }
+
+    /**
+     * On the claude.ai/code list, opens the chat whose title contains [title]. The list draws
+     * after the page loads, so it looks for up to 20 seconds; a chat link wins over other text.
+     */
+    private fun pickScript(title: String) = """
+        (function(){
+          var want = ${org.json.JSONObject.quote(title.lowercase())}, n = 0;
+          var t = setInterval(function(){
+            if (++n > 40 || location.pathname.replace(/\/$/, '') !== '/code') return clearInterval(t);
+            var hit = null;
+            ['a[href*="/code/"]', '[role=link], [role=button], button', 'li'].forEach(function(sel){
+              if (!hit) document.querySelectorAll(sel).forEach(function(e){
+                var s = (e.innerText || '').toLowerCase();
+                if (!hit && s.length < 300 && s.indexOf(want) >= 0) hit = e;
+              });
+            });
+            if (hit) { clearInterval(t); if (hit.href) location.href = hit.href; else hit.click(); }
+          }, 500);
+        })();
+    """.trimIndent()
 
     /** The sign-in popup: shown full screen above the panel, closed when the page closes it. */
     private inner class Popups : WebChromeClient() {
