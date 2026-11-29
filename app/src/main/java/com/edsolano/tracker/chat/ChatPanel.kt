@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Message
 import android.view.Gravity
 import android.view.KeyEvent
@@ -39,6 +40,9 @@ class ChatPanel(private val activity: Activity) {
         val TABS = listOf("money" to "App & money", "shopping" to "Shopping")
         // Sign-in and the chat itself stay inside; any other link (a store, an article) opens outside.
         val INSIDE = listOf("claude.ai", "claude.com", "anthropic.com", "google.com", "gstatic.com", "googleusercontent.com", "apple.com")
+        // claude.ai pages that are part of signing in. Before 0.13.1 the tab remembered these
+        // too, so it kept reopening a used-up sign-in link and landed on the login screen (Nov 29).
+        val AUTH = listOf("/login", "/logout", "/magic-link", "/oauth", "/auth", "/api/auth", "/onboarding")
         const val BG = 0xFF0E1411.toInt()
         const val SURFACE = 0xFF161F1A.toInt()
         const val FG = 0xFFE5EDE8.toInt()
@@ -55,10 +59,20 @@ class ChatPanel(private val activity: Activity) {
 
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
+    /** Sign-in pages and one-time sign-in links: never remembered as the tab's chat. */
+    private fun isAuth(url: String?): Boolean {
+        val u = Uri.parse(url ?: return false)
+        val p = u.path.orEmpty()
+        return u.host != "claude.ai" || AUTH.any { p == it || p.startsWith("$it/") || p.startsWith("$it?") }
+    }
+
+    private fun startUrl(key: String): String =
+        prefs.getString("url-$key", null)?.takeUnless { isAuth(it) } ?: HOME
+
     fun open(tab: String?) {
         // A tab left on Google's sign-in hand-off page is stuck; start it over from its chat.
         webs.forEach { (k, w) ->
-            if (w.url?.startsWith("https://accounts.google.com/gsi/") == true) w.loadUrl(prefs.getString("url-$k", null) ?: HOME)
+            if (w.url?.startsWith("https://accounts.google.com/gsi/") == true) w.loadUrl(startUrl(k))
         }
         select(TABS.firstOrNull { it.first == tab }?.first ?: current)
         dialog.show()
@@ -90,7 +104,7 @@ class ChatPanel(private val activity: Activity) {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(CLAUDE)
             setPadding(dp(12), dp(8), dp(4), dp(8))
-            setOnClickListener { dialog.hide() }
+            setOnClickListener { CookieManager.getInstance().flush(); dialog.hide() }
         })
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -162,10 +176,13 @@ class ChatPanel(private val activity: Activity) {
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                    if (url.startsWith("https://claude.ai/")) prefs.edit().putString("url-$key", url).apply()
+                    if (url.startsWith("https://claude.ai/") && !isAuth(url)) prefs.edit().putString("url-$key", url).apply()
                 }
+
+                // Write the sign-in cookie to disk now, so it survives the app being closed.
+                override fun onPageFinished(view: WebView, url: String) { CookieManager.getInstance().flush() }
             }
-            loadUrl(prefs.getString("url-$key", null) ?: HOME)
+            loadUrl(startUrl(key))
         }
     }
 
@@ -181,14 +198,33 @@ class ChatPanel(private val activity: Activity) {
                 settings.javaScriptCanOpenWindowsAutomatically = true
                 settings.userAgentString = view.settings.userAgentString
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    // Sign-in that finishes back on claude.ai inside the popup: carry on in the tab.
+                    override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
+                        val u = req.url
+                        if (u.host == "claude.ai" && !u.path.orEmpty().startsWith("/api/")) {
+                            CookieManager.getInstance().flush()
+                            view.loadUrl(u.toString())
+                            shown?.dismiss()
+                            return true
+                        }
+                        return false
+                    }
+                }
                 webChromeClient = object : WebChromeClient() {
                     override fun onCloseWindow(window: WebView) { shown?.dismiss() }
                 }
             }
             shown = Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar).apply {
                 setContentView(popup)
-                setOnDismissListener { popup.destroy(); view.reload() }
+                setOnDismissListener {
+                    popup.destroy()
+                    CookieManager.getInstance().flush()
+                    // Google hands the sign-in back to the page, which then finishes it with claude.ai.
+                    // Reloading right away cut that off and showed the login screen again (Nov 29),
+                    // so give it time and reload only if the tab is still on a sign-in page.
+                    view.postDelayed({ if (isAuth(view.url)) view.loadUrl(HOME) }, 5000)
+                }
                 show()
             }
             (resultMsg.obj as WebView.WebViewTransport).webView = popup
