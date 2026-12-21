@@ -1,0 +1,103 @@
+package com.edsolano.tracker.wallet
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Made-up pop-ups in the shapes banks commonly use; not copied from a real account. */
+class BankTextTest {
+    private fun reads(title: String, body: String, merchant: String, amount: Double) =
+        assertEquals(Purchase(merchant, amount), BankText.parse(title, body))
+
+    @Test fun readsPurchases() {
+        reads("Chase", "You made a $18.44 transaction with IN-N-OUT on Dec 20, 2026 at 1:02 PM ET.", "In-N-Out", 18.44)
+        reads("Transaction alert", "Credit Card (...1111): You made a $7.84 transaction with MCDONALD'S F2411.", "Mcdonald's", 7.84)
+        reads("Chase", "You made an online, phone, or mail transaction of $1,025.00 with AMAZON.COM on Dec 1", "Amazon.com", 1025.0)
+        reads("", "Your $30.00 debit card transaction with Corner Cafe is more than the $0.00 amount in your settings", "Corner Cafe", 30.0)
+        reads("Ally", "Your debit card ending in 1111 was used for $12.50 at Blue Door Books.", "Blue Door Books", 12.5)
+        reads("Card", "A purchase of $9.99 was made at CORNER STORE using your card ending in 1111", "Corner Store", 9.99)
+        reads("You made a $5.00 purchase", "at Coffee Place", "Coffee Place", 5.0)
+        reads("Card", "You spent $20 at Joe's Pizza", "Joe's Pizza", 20.0)
+    }
+
+    @Test fun leavesEverythingElseAlone() {
+        listOf(
+            "Did you make a $500.00 purchase at BIG STORE? Reply YES or NO",
+            "Your $50.00 transaction with BIG STORE was declined",
+            "Suspicious charge of $50.00 at BIG STORE",
+            "Pat sent you $28.00 with Zelle",
+            "Your $426.24 payment to your credit card is scheduled",
+            "Refund of $20.00 for your purchase at BIG STORE",
+            "Earn 5% on a $50.00 purchase at BIG STORE",
+            "Your statement is ready. Balance $1,124.53",
+            "Direct deposit of $1,986.71 posted to your account",
+            "Your one-time passcode is 123456",
+            "Your account balance is below $100.00",
+            "You withdrew $40.00 at an ATM",
+        ).forEach { assertNull(it, BankText.parse("Bank", it)) }
+    }
+
+    @Test fun onlyBankApps() {
+        assertEquals("Chase", BankText.bank("com.chase.sig.android"))
+        assertEquals("Ally", BankText.bank("com.ally.MobileBanking"))
+        assertNull(BankText.bank("com.samsung.android.messaging"))
+        assertNull(BankText.bank("com.google.android.gm"))
+    }
+
+    @Test fun urgentMessagesStillMakeNoise() {
+        assertTrue(BankText.urgent("Did you make this purchase"))
+        assertTrue(BankText.urgent("Your card was declined"))
+        assertFalse(BankText.urgent("Your statement is ready"))
+    }
+
+    private fun told(m: String, a: Double, env: Boolean = false, known: Set<String> = emptySet()) =
+        Told(m, a, 0, "2026-12-20", env, known)
+
+    private fun charge(id: String, m: String, a: Double, day: String = "2026-12-20", cat: String = "Food And Drink") =
+        Charge(id, m, m, a, day, cat)
+
+    private fun waiting(t: Told, vararg c: Charge) = BankText.waiting(listOf(t), c.toList()).size
+
+    @Test fun chargeOnThePageSettlesItsAlert() {
+        assertEquals(0, waiting(told("In-N-Out", 18.44), charge("a", "In-N-Out Burger", 18.44)))
+        // A tip added afterward.
+        assertEquals(0, waiting(told("Corner Cafe", 30.0), charge("a", "Corner Cafe", 36.0)))
+        // The bank and Plaid can name a store differently; the exact amount is enough.
+        assertEquals(0, waiting(told("SP Shop", 41.17), charge("a", "Logitech", 41.17)))
+        assertEquals(1, waiting(told("In-N-Out", 18.44), charge("a", "Dunkin'", 5.0)))
+    }
+
+    @Test fun oneChargeSettlesOnlyOneAlert() {
+        val two = listOf(told("Vending", 2.0), told("Vending", 2.0))
+        assertEquals(1, BankText.waiting(two, listOf(charge("a", "Vending", 2.0))).size)
+    }
+
+    @Test fun olderChargesDontSettleANewAlert() {
+        assertEquals(1, waiting(told("Vending", 2.0, known = setOf("a")), charge("a", "Vending", 2.0)))
+        assertEquals(1, waiting(told("Vending", 2.0), charge("b", "Vending", 2.0, "2026-12-15")))
+        assertEquals(1, waiting(told("Vending", 2.0), charge("c", "Vending", -2.0)))
+    }
+
+    @Test fun leftTakesOffOnlyWhatThePageHasNotSeen() {
+        val w = listOf(told("In-N-Out", 18.44), told("Chevron", 40.0, env = true))
+        assertEquals(353.56, BankText.left(372.0, w), 0.001)
+    }
+
+    @Test fun groceriesAndGasHaveTheirOwnMoney() {
+        assertTrue(BankText.envelope("Chevron", emptyList()))
+        assertFalse(BankText.envelope("In-N-Out", emptyList()))
+        // What the wallet called it last time wins.
+        assertFalse(BankText.envelope("Costco", listOf(charge("a", "Costco", 90.0, cat = "Shopping"))))
+        assertTrue(BankText.envelope("Corner Market", listOf(charge("a", "Corner Market", 9.0, cat = "Groceries"))))
+    }
+
+    @Test fun laterCheckDoesntRepeatAnAlert() {
+        val t = listOf(told("In-N-Out", 18.44))
+        assertTrue(BankText.alreadyTold(t, "In-N-Out Burger", 9.22)) // his half
+        assertTrue(BankText.alreadyTold(t, "Something Else", 18.44))
+        assertFalse(BankText.alreadyTold(t, "In-N-Out", 40.0))
+        assertFalse(BankText.alreadyTold(t, "Dunkin'", 5.0))
+    }
+}

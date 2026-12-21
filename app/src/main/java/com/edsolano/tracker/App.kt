@@ -9,6 +9,7 @@ class App : Application() {
         super.onCreate()
         com.edsolano.tracker.wallet.Wallet.createChannel(this)
         com.edsolano.tracker.wallet.Wallet.schedule(this)
+        com.edsolano.tracker.wallet.BankAlerts.start(this)
         // Finance only since 0.13.0: stop the old calendar jobs and drop the meal channels.
         WorkManager.getInstance(this).apply {
             cancelUniqueWork("refresh-30m")

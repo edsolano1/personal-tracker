@@ -25,5 +25,16 @@
         </activity>
 
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
+
+        <!-- Reads the bank apps' purchase pop-ups. He turns it on himself in Android's settings. -->
+        <service
+            android:name=".wallet.BankListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

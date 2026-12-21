@@ -168,6 +168,10 @@ object Wallet {
             Alerts.asked(context, ask)
             onReport?.invoke(updated)
         }
+
+        /** What's left and the recent charges, so instant alerts can say what's left (BankAlerts). */
+        @JavascriptInterface
+        fun charges(json: String) = BankAlerts.page(context, json)
     }
 
     fun schedule(context: Context) {
@@ -196,9 +200,12 @@ object Alerts {
         val headline = if (eyebrow.startsWith("Out")) "Out of spending money" else "$big ${eyebrow.lowercase()}"
         when {
             pill.isNotBlank() && pill != lastPill -> notify(context, 1, pill, headline)
+            // Already announced the moment the bank reported it.
+            first.isNotBlank() && first != lastFirst &&
+                BankAlerts.alreadyTold(context, first.substringBefore(" | "), first.split(" | ").getOrNull(1)?.let(::amount)) -> Unit
             first.isNotBlank() && first != lastFirst && !first.contains("+") ->
                 notify(context, 2, first.substringBefore(" | ") + " " + first.split(" | ").getOrElse(1) { "" }, headline)
-            amount(big) != null && amount(lastBig) != null && amount(big)!! < amount(lastBig)!! - 0.5 ->
+            !BankAlerts.toldRecently(context) && amount(big) != null && amount(lastBig) != null && amount(big)!! < amount(lastBig)!! - 0.5 ->
                 notify(context, 2, "Spending money now $big", headline)
         }
     }

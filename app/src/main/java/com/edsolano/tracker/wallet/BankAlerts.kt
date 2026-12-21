@@ -1,0 +1,212 @@
+package com.edsolano.tracker.wallet
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.edsolano.tracker.MainActivity
+import com.edsolano.tracker.R
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Spending alerts the moment his bank knows (his ask, 2026-12-20). Plaid can be hours behind,
+ * but the bank's app pops up on the phone right away. This reads that pop-up, posts one alert
+ * with what's left to spend, and clears the bank's. Everything stays on the phone.
+ */
+object BankAlerts {
+    const val CHANNEL = "spend"
+    private const val DAY = 24 * 60 * 60 * 1000L
+
+    private fun prefs(c: Context) = c.getSharedPreferences("bank-alerts", Context.MODE_PRIVATE)
+    private fun component(c: Context) = ComponentName(c, BankListener::class.java)
+
+    fun granted(c: Context): Boolean =
+        c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component(c))
+
+    /** Clearing the bank's pop-up can be turned off; the alerts keep coming either way. */
+    fun replaces(c: Context) = prefs(c).getBoolean("replace", true)
+    fun setReplaces(c: Context, on: Boolean) = prefs(c).edit().putBoolean("replace", on).apply()
+
+    /** True once, so the setup panel opens by itself the first time and never nags after. */
+    fun firstLook(c: Context): Boolean {
+        if (prefs(c).getBoolean("offered", false)) return false
+        prefs(c).edit().putBoolean("offered", true).apply()
+        return true
+    }
+
+    /** Bank apps that have sent a pop-up since access was turned on: package to name. */
+    fun banks(c: Context): Map<String, String> =
+        prefs(c).getStringSet("banks", emptySet()).orEmpty().mapNotNull { p -> BankText.bank(p)?.let { p to it } }.toMap()
+
+    fun lastCaught(c: Context): String? = prefs(c).getString("lastCaught", null)
+
+    fun start(c: Context) {
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Spending alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Each purchase, as soon as your bank reports it"
+            },
+        )
+        if (granted(c)) runCatching { NotificationListenerService.requestRebind(component(c)) }
+    }
+
+    // ---- what the wallet page last showed ----
+
+    @Synchronized
+    fun page(c: Context, json: String) {
+        runCatching {
+            JSONObject(json).getDouble("left")
+            prefs(c).edit().putString("page", json).apply()
+        }
+    }
+
+    private fun pageLeft(c: Context): Double? =
+        runCatching { JSONObject(prefs(c).getString("page", null)!!).getDouble("left") }.getOrNull()
+
+    private fun charges(c: Context): List<Charge> = runCatching {
+        val a = JSONObject(prefs(c).getString("page", null)!!).getJSONArray("charges")
+        List(a.length()) { i ->
+            a.getJSONObject(i).run {
+                Charge(optString("id"), optString("m"), optString("raw"), -getDouble("a"), getString("d"), optString("c"))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    // ---- purchases already announced (kept 4 days: long enough for Plaid to catch up) ----
+
+    private fun told(c: Context): List<Told> = runCatching {
+        val a = JSONArray(prefs(c).getString("told", "[]"))
+        List(a.length()) { i ->
+            a.getJSONObject(i).run {
+                val k = getJSONArray("known")
+                Told(getString("m"), getDouble("a"), getLong("at"), getString("d"), getBoolean("e"), List(k.length()) { k.getString(it) }.toSet())
+            }
+        }
+    }.getOrDefault(emptyList()).filter { System.currentTimeMillis() - it.at < 4 * DAY }
+
+    private fun save(c: Context, list: List<Told>) {
+        val a = JSONArray()
+        list.takeLast(60).forEach { t ->
+            a.put(
+                JSONObject().put("m", t.merchant).put("a", t.amount).put("at", t.at).put("d", t.day)
+                    .put("e", t.envelope).put("known", JSONArray(t.known.toList())),
+            )
+        }
+        prefs(c).edit().putString("told", a.toString()).apply()
+    }
+
+    /** The hourly check asks this so a charge that was already announced doesn't buzz twice. */
+    @Synchronized
+    fun alreadyTold(c: Context, merchant: String, amount: Double?): Boolean = BankText.alreadyTold(told(c), merchant, amount)
+
+    @Synchronized
+    fun toldRecently(c: Context): Boolean = told(c).any { System.currentTimeMillis() - it.at < 2 * DAY }
+
+    // ---- a pop-up from a bank app ----
+
+    /** Returns true when the bank's pop-up has been replaced and can be cleared. */
+    @Synchronized
+    fun handle(c: Context, sbn: StatusBarNotification, bank: String, silenced: Boolean): Boolean {
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        if (title.isBlank() && body.isBlank()) return false
+
+        val p = prefs(c)
+        p.edit().putStringSet("banks", p.getStringSet("banks", emptySet()).orEmpty() + sbn.packageName).apply()
+
+        // The same pop-up can be posted again when the bank app updates it.
+        val now = System.currentTimeMillis()
+        val key = "${sbn.key}|${(title + body).hashCode()}"
+        val done = p.getStringSet("done", emptySet()).orEmpty().filter { now - (it.substringAfterLast("@").toLongOrNull() ?: 0L) < DAY }
+        if (done.any { it.substringBeforeLast("@") == key && sbn.postTime - it.substringAfterLast("@").toLong() < 60_000 }) return false
+        p.edit().putStringSet("done", (done + "$key@${sbn.postTime}").toSet()).apply()
+        val id = "$key@${sbn.postTime}".hashCode()
+
+        val buy = BankText.parse(title, body)
+        if (buy == null) {
+            // Not a purchase: the bank's pop-up stays. If its pop-ups are silenced, make sure
+            // a fraud question or a declined card still makes noise.
+            if (silenced && BankText.urgent("$title $body")) post(c, id, title.ifBlank { bank }, body, bank, n.contentIntent)
+            return false
+        }
+
+        val charges = charges(c)
+        val name = BankText.past(buy.merchant, charges)?.merchant ?: buy.merchant
+        val envelope = BankText.envelope(buy.merchant, charges)
+        val list = told(c) + Told(name, buy.amount, now, LocalDate.now().toString(), envelope, charges.map { it.id }.toSet())
+
+        val left = pageLeft(c)?.let { BankText.left(it, BankText.waiting(list, charges)) }
+        val text = when {
+            left == null -> "Charged on $bank"
+            left < 0 && !envelope -> "About ${dollars(-left)} over your spending money"
+            envelope -> "From groceries & gas. About ${dollars(maxOf(left, 0.0))} still left to spend"
+            else -> "About ${dollars(left)} left to spend"
+        }
+        val headline = "$name · ${String.format(Locale.US, "$%,.2f", buy.amount)}"
+        if (!post(c, id, headline, text, bank, n.contentIntent)) return false
+        save(c, list)
+        p.edit().putString("lastCaught", headline).apply()
+        return replaces(c)
+    }
+
+    private fun dollars(n: Double) = "$" + String.format(Locale.US, "%,d", abs(n).roundToInt())
+
+    /** A sample, so he can see and hear what an alert is like. */
+    fun sample(c: Context): Boolean =
+        post(c, 1, "Test store · $12.34", pageLeft(c)?.let { "About ${dollars(maxOf(it, 0.0))} left to spend" } ?: "This is only a test", "Test", null)
+
+    /** False when Android wouldn't show it, so the bank's own pop-up is left in place. */
+    private fun post(c: Context, id: Int, title: String, text: String, bank: String, bankPage: PendingIntent?): Boolean {
+        val m = NotificationManagerCompat.from(c)
+        if (!m.areNotificationsEnabled()) return false
+        if (m.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val open = PendingIntent.getActivity(
+            c, 0, Intent(c, MainActivity::class.java).putExtra("tab", 2),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(c, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSubText(bank)
+            .setContentIntent(open)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+        if (bankPage != null) b.addAction(0, "Open $bank", bankPage)
+        return runCatching { m.notify("spend", id, b.build()) }.onFailure { Log.w("BankAlerts", "couldn't post", it) }.isSuccess
+    }
+}
+
+/** Android calls this for every pop-up on the phone; anything not from a bank app is dropped on the first line. */
+class BankListener : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val bank = BankText.bank(sbn.packageName) ?: return
+        val rank = Ranking()
+        val silenced = currentRanking?.getRanking(sbn.key, rank) == true && rank.importance < NotificationManager.IMPORTANCE_DEFAULT
+        val replaced = runCatching { BankAlerts.handle(applicationContext, sbn, bank, silenced) }
+            .onFailure { Log.w("BankAlerts", "left the bank's pop-up alone", it) }.getOrDefault(false)
+        if (replaced) cancelNotification(sbn.key)
+    }
+
+    /** Catch up on bank pop-ups from the last few hours that came in while this wasn't running. */
+    override fun onListenerConnected() {
+        val since = System.currentTimeMillis() - 6 * 60 * 60 * 1000L
+        runCatching { activeNotifications }.getOrNull()?.filter { it.postTime > since }?.sortedBy { it.postTime }
+            ?.forEach { onNotificationPosted(it) }
+    }
+}

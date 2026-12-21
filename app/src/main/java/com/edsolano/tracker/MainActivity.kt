@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.edsolano.tracker.ui.TrackerTheme
@@ -22,6 +25,8 @@ private const val WEB_APP = "https://edsolano1.github.io/personal-tracker/"
 
 class MainActivity : ComponentActivity() {
     private var lastUpdateCheck = 0L
+    private var alertsOpen by mutableStateOf(false)
+    private var alertsOn by mutableStateOf(false)
 
     /** Kept loaded so the money alerts stay fresh; the page reports what it shows through `Tracker`. */
     private val walletWeb by lazy {
@@ -55,6 +60,13 @@ class MainActivity : ComponentActivity() {
 
         @android.webkit.JavascriptInterface
         fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+
+        /** For the wallet's Notifications list: "on" or "off", and the panel that changes it. */
+        @android.webkit.JavascriptInterface
+        fun alerts(): String = if (com.edsolano.tracker.wallet.BankAlerts.granted(this@MainActivity)) "on" else "off"
+
+        @android.webkit.JavascriptInterface
+        fun openAlerts() { runOnUiThread { alertsOpen = true } }
 
         /** The floating Claude button: the in-app chat panel, on a tab ("money", "shopping") or the last one used. */
         @android.webkit.JavascriptInterface
@@ -113,6 +125,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        alertsOn = com.edsolano.tracker.wallet.BankAlerts.granted(this)
+        if (!alertsOn && com.edsolano.tracker.wallet.BankAlerts.firstLook(this)) alertsOpen = true
         // Look for a new version every time the app comes forward, not only on a cold start
         // (Android keeps the app alive in the background, so onCreate rarely runs).
         if (System.currentTimeMillis() - lastUpdateCheck > 5 * 60_000) {
@@ -128,6 +142,7 @@ class MainActivity : ComponentActivity() {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
             androidx.compose.runtime.LaunchedEffect(Unit) { walletWeb }  // keeps the money alerts fresh
             com.edsolano.tracker.ui.WalletScreen(appWeb, Modifier.fillMaxSize().padding(inner))
+            if (alertsOpen) com.edsolano.tracker.ui.AlertsSheet(alertsOn) { alertsOpen = false }
         }
     }
 }
