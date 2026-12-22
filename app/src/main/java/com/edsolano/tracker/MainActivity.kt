@@ -28,6 +28,9 @@ class MainActivity : ComponentActivity() {
     private var alertsOpen by mutableStateOf(false)
     private var alertsOn by mutableStateOf(false)
 
+    /** Where a tapped money alert should land in the wallet; the page takes it once it's ready. */
+    @Volatile private var pendingGo: String? = null
+
     /** Kept loaded so the money alerts stay fresh; the page reports what it shows through `Tracker`. */
     private val walletWeb by lazy {
         com.edsolano.tracker.wallet.Wallet.newWebView(this).also {
@@ -65,6 +68,10 @@ class MainActivity : ComponentActivity() {
         @android.webkit.JavascriptInterface
         fun alerts(): String = if (com.edsolano.tracker.wallet.BankAlerts.granted(this@MainActivity)) "on" else "off"
 
+        /** The wallet page asks this after each load: the spot a tapped alert points at, once. */
+        @android.webkit.JavascriptInterface
+        fun takeGo(): String = synchronized(this@MainActivity) { pendingGo.orEmpty().also { pendingGo = null } }
+
         @android.webkit.JavascriptInterface
         fun openAlerts() { runOnUiThread { alertsOpen = true } }
 
@@ -99,7 +106,18 @@ class MainActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             askPermissions.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        pendingGo = intent?.getStringExtra("go")
         setContent { TrackerTheme { Root() } }
+    }
+
+    /** A money alert tapped while the app is already open: go straight to its spot in the wallet. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingGo = intent.getStringExtra("go") ?: return
+        appWeb.evaluateJavascript(
+            "(function(){try{var f=document.getElementById('m-frame').contentWindow;" +
+                "if(f&&f.walletGo){var g=App.takeGo();if(g)f.walletGo(g)}}catch(e){}})()", null)
     }
 
     /**

@@ -199,14 +199,14 @@ object Alerts {
 
         val headline = if (eyebrow.startsWith("Out")) "Out of spending money" else "$big ${eyebrow.lowercase()}"
         when {
-            pill.isNotBlank() && pill != lastPill -> notify(context, 1, pill, headline)
+            pill.isNotBlank() && pill != lastPill -> notify(context, 1, pill, headline, "home")
             // Already announced the moment the bank reported it.
             first.isNotBlank() && first != lastFirst &&
                 BankAlerts.alreadyTold(context, first.substringBefore(" | "), first.split(" | ").getOrNull(1)?.let(::amount)) -> Unit
             first.isNotBlank() && first != lastFirst && !first.contains("+") ->
-                notify(context, 2, first.substringBefore(" | ") + " " + first.split(" | ").getOrElse(1) { "" }, headline)
+                notify(context, 2, first.substringBefore(" | ") + " " + first.split(" | ").getOrElse(1) { "" }, headline, "charges")
             !BankAlerts.toldRecently(context) && amount(big) != null && amount(lastBig) != null && amount(big)!! < amount(lastBig)!! - 0.5 ->
-                notify(context, 2, "Spending money now $big", headline)
+                notify(context, 2, "Spending money now $big", headline, "charges")
         }
     }
 
@@ -216,7 +216,7 @@ object Alerts {
         val p = context.getSharedPreferences("wallet", Context.MODE_PRIVATE)
         if (ask.isBlank() || ask == p.getString("ask", null)) return
         p.edit().putString("ask", ask).apply()
-        notify(context, 3, ask, "Tap to answer in Money")
+        notify(context, 3, ask, "Tap to answer in Money", "ask")
     }
 
     /**
@@ -240,10 +240,11 @@ object Alerts {
         return true
     }
 
-    private fun notify(context: Context, id: Int, title: String, text: String) {
+    /** [go] is where tapping it lands in the wallet (see the page's walletGo): "home", "charges", "ask". */
+    private fun notify(context: Context, id: Int, title: String, text: String, go: String) {
         if (!fresh(context, id, title)) return
         val open = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java).putExtra("tab", 2),
+            context, 4000 + id, Intent(context, MainActivity::class.java).putExtra("go", go),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, Wallet.CHANNEL)

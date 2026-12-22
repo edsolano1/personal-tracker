@@ -175,7 +175,7 @@ object BankAlerts {
         if (!m.areNotificationsEnabled()) return false
         if (m.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
-            c, 0, Intent(c, MainActivity::class.java).putExtra("tab", 2),
+            c, 7000, Intent(c, MainActivity::class.java).putExtra("go", "charges"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(c, CHANNEL)
