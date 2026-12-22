@@ -75,6 +75,10 @@ class MainActivity : ComponentActivity() {
         @android.webkit.JavascriptInterface
         fun openAlerts() { runOnUiThread { alertsOpen = true } }
 
+        /** The transfer list's bank buttons: the bank's own app, at its transfer or Zelle screen when it can. */
+        @android.webkit.JavascriptInterface
+        fun openBank(bank: String, what: String) { runOnUiThread { com.edsolano.tracker.wallet.BankApps.open(this@MainActivity, bank, what) } }
+
         /** The floating Claude button: the in-app chat panel, on a tab ("money", "shopping") or the last one used. */
         @android.webkit.JavascriptInterface
         fun openChat(tab: String) { runOnUiThread { chat.open(tab.ifBlank { null }) } }
