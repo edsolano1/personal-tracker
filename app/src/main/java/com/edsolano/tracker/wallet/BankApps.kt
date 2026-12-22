@@ -13,14 +13,15 @@ import org.xmlpull.v1.XmlPullParser
  * It only opens the screen: nothing is filled in, and he makes the transfer himself.
  *
  * The links are ones the banks publish for their apps (their apple-app-site-association files,
- * checked Dec 22, 2026). Chase publishes none for transfers, so for that one this looks for a
- * Transfer shortcut in the app itself (the kind a long press on its icon shows).
+ * checked Dec 22, 2026). Chase's transfer link isn't on its site; its Android app names it as
+ * its schedule-a-transfer screen, and it was tested on the phone.
  */
 object BankApps {
     class Bank(val pkg: String, val web: String, val links: Map<String, String>)
 
     val BANKS = mapOf(
-        "chase" to Bank("com.chase.sig.android", "https://secure.chase.com/", mapOf("zelle" to "https://www.chase.com/personal/zelle")),
+        "chase" to Bank("com.chase.sig.android", "https://secure.chase.com/", 
+            mapOf("transfer" to "https://secure.chase.com/web/auth/nav?navKey=requestInitiateMoneyTransfer", "zelle" to "https://www.chase.com/personal/zelle")),
         "ally" to Bank("com.ally.MobileBanking", "https://secure.ally.com/",
             mapOf("transfer" to "https://secure.ally.com/payments/transfers", "zelle" to "https://secure.ally.com/bank/pay-people")),
     )
