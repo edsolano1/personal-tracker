@@ -155,8 +155,12 @@ class MainActivity : ComponentActivity() {
 
     @androidx.compose.runtime.Composable
     private fun Root() {
-        // Back walks the wallet page's own history, then leaves.
-        BackHandler { if (appWeb.canGoBack()) appWeb.goBack() else finish() }
+        // Back closes whatever is open on top (a pop-up, the Story), then walks the wallet's screens, then leaves.
+        BackHandler {
+            appWeb.evaluateJavascript(
+                "(function(){try{var f=document.getElementById('m-frame').contentWindow;return !!(f&&f.walletBack&&f.walletBack())}catch(e){return false}})()",
+            ) { closed -> if (closed != "true") { if (appWeb.canGoBack()) appWeb.goBack() else finish() } }
+        }
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
             androidx.compose.runtime.LaunchedEffect(Unit) { walletWeb }  // keeps the money alerts fresh
             com.edsolano.tracker.ui.WalletScreen(appWeb, Modifier.fillMaxSize().padding(inner))

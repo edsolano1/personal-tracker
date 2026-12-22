@@ -172,6 +172,10 @@ object Wallet {
         /** What's left and the recent charges, so instant alerts can say what's left (BankAlerts). */
         @JavascriptInterface
         fun charges(json: String) = BankAlerts.page(context, json)
+
+        /** What needs him now (checking short, a bank to reconnect), each alerted once. */
+        @JavascriptInterface
+        fun notes(json: String) = Alerts.notes(context, json)
     }
 
     fun schedule(context: Context) {
@@ -210,6 +214,25 @@ object Alerts {
         }
     }
 
+    /**
+     * The page's list of things worth an alert: [{id, title, text, go}]. Each id alerts once; it only
+     * counts as told once Android really posted it, so a throttled one gets its turn next time.
+     */
+    @Synchronized
+    fun notes(context: Context, json: String) {
+        val list = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return
+        val p = context.getSharedPreferences("wallet-alerts", Context.MODE_PRIVATE)
+        for (i in 0 until list.length()) {
+            val n = list.optJSONObject(i) ?: continue
+            val key = n.optString("id")
+            if (key.isBlank()) continue
+            val told = p.getStringSet("told", emptySet()) ?: emptySet()
+            if (key in told) continue
+            if (notify(context, if (key.startsWith("cover")) 4 else 5, n.optString("title"), n.optString("text"), n.optString("go")))
+                p.edit().putStringSet("told", (told.toList().takeLast(60) + key).toSet()).apply()
+        }
+    }
+
     /** "Was this split?" — once per question, tapping opens Money where the page asks it. */
     @Synchronized
     fun asked(context: Context, ask: String) {
@@ -241,8 +264,9 @@ object Alerts {
     }
 
     /** [go] is where tapping it lands in the wallet (see the page's walletGo): "home", "charges", "ask". */
-    private fun notify(context: Context, id: Int, title: String, text: String, go: String) {
-        if (!fresh(context, id, title)) return
+    private fun notify(context: Context, id: Int, title: String, text: String, go: String): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (!fresh(context, id, title)) return false
         val open = PendingIntent.getActivity(
             context, 4000 + id, Intent(context, MainActivity::class.java).putExtra("go", go),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -251,11 +275,12 @@ object Alerts {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title.trim())
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(4000 + id, n) }
+        return runCatching { NotificationManagerCompat.from(context).notify(4000 + id, n) }.isSuccess
     }
 }
 

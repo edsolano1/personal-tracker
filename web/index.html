@@ -30,6 +30,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui
 (function(){
   const $=id=>document.getElementById(id), App=window.App;
   if(App&&App.walletUrl)$("m-frame").src=App.walletUrl();else $("msg").hidden=false;
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});  // opens with no signal
   // Older app versions call go('money') or go('today'); there's only the wallet now.
   window.go=()=>{};
   // Tap: the in-app chat panel (App & money / Shopping), which remembers each chat itself.
