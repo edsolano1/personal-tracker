@@ -11,6 +11,7 @@ val WarnRed = Color(0xFFF28B82)
 
 private val Dark = darkColorScheme(
     primary = AccentGreen,
+    onPrimary = Color(0xFF0E1411),
     secondary = ProteinBlue,
     error = WarnRed,
     background = Color(0xFF0F1115),

@@ -94,6 +94,14 @@ class ChatPanel(private val activity: Activity) {
         dialog.show()
     }
 
+    private var covered = false
+
+    /** The app locked: the panel is its own window, so it has to go away or it would sit over the lock. */
+    fun cover() { if (webs.isNotEmpty() && dialog.isShowing) { covered = true; dialog.dismiss() } }
+
+    /** Unlocked: back to the chat he was in, with anything half-typed still there. */
+    fun uncover() { if (covered) { covered = false; dialog.show() } }
+
     private fun build(): Dialog {
         val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
         val bar = LinearLayout(activity).apply {

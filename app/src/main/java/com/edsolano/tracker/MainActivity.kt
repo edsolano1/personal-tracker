@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.edsolano.tracker.lock.AppLock
+import com.edsolano.tracker.lock.LockScreen
 import com.edsolano.tracker.ui.TrackerTheme
 import kotlinx.coroutines.launch
 
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
 
         /** The floating Claude button: the in-app chat panel, on a tab ("money", "shopping") or the last one used. */
         @android.webkit.JavascriptInterface
-        fun openChat(tab: String) { runOnUiThread { chat.open(tab.ifBlank { null }) } }
+        fun openChat(tab: String) { runOnUiThread { if (!AppLock.locked) chat.open(tab.ifBlank { null }) } }
 
         /**
          * Hands a claude.ai link to Android, which opens it in the Claude app (or the browser).
@@ -106,6 +108,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         holdSplash()
         enableEdgeToEdge()
+        // The app switcher shows a blank card instead of his balances.
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         // Money alerts are notifications.
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             askPermissions.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -145,6 +149,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var askToUnlock = false
+
+    override fun onStart() {
+        super.onStart()
+        AppLock.back(this)
+        askToUnlock = AppLock.locked
+        if (AppLock.locked) chat.cover()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppLock.left()
+    }
+
+    override fun onDestroy() {
+        AppLock.drop(this)
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Once per visit: closing the prompt leaves the lock screen's own button, not a loop.
+        if (hasFocus && askToUnlock) { askToUnlock = false; AppLock.ask(this) }
+    }
+
     override fun onResume() {
         super.onResume()
         alertsOn = com.edsolano.tracker.wallet.BankAlerts.granted(this)
@@ -168,7 +197,17 @@ class MainActivity : ComponentActivity() {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { inner ->
             androidx.compose.runtime.LaunchedEffect(Unit) { walletWeb }  // keeps the money alerts fresh
             com.edsolano.tracker.ui.WalletScreen(appWeb, Modifier.fillMaxSize().padding(inner))
-            if (alertsOpen) com.edsolano.tracker.ui.AlertsSheet(alertsOn) { alertsOpen = false }
+            if (alertsOpen && !AppLock.locked) com.edsolano.tracker.ui.AlertsSheet(alertsOn) { alertsOpen = false }
         }
+        val locked = AppLock.locked
+        androidx.compose.runtime.LaunchedEffect(locked) {
+            // Out of reach of touch and screen readers too, not just covered.
+            appWeb.visibility = if (locked) android.view.View.INVISIBLE else android.view.View.VISIBLE
+            if (!locked) chat.uncover()
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            locked, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.fadeOut(),
+        ) { LockScreen { AppLock.ask(this@MainActivity) } }
+        BackHandler(enabled = locked) { moveTaskToBack(true) }
     }
 }

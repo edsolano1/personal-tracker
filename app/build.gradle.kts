@@ -12,8 +12,8 @@ android {
         applicationId = "com.edsolano.tracker"
         minSdk = 31
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.15.4"
+        versionCode = 36
+        versionName = "0.16.0"
     }
 
     // A fixed debug key, committed on purpose, so every CI build is signed the
