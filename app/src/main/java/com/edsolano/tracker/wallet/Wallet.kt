@@ -215,23 +215,33 @@ object Alerts {
     }
 
     /**
-     * The page's list of things worth an alert: [{id, title, text, go}]. Each id alerts once; it only
-     * counts as told once Android really posted it, so a throttled one gets its turn next time.
+     * The page's list of things worth an alert: [{id, title, text, go}]. Each id alerts once and has its
+     * own spot in the shade, so two at once don't replace each other. One that's off the list was taken
+     * care of, so its alert goes away. It only counts as told once Android really posted it.
      */
     @Synchronized
     fun notes(context: Context, json: String) {
         val list = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return
         val p = context.getSharedPreferences("wallet-alerts", Context.MODE_PRIVATE)
-        for (i in 0 until list.length()) {
-            val n = list.optJSONObject(i) ?: continue
+        val items = List(list.length()) { list.optJSONObject(it) }.filterNotNull().filter { it.optString("id").isNotBlank() }
+        val now = items.map { it.optString("id") }.toSet()
+        // A set has no order, so what's still on the list is what has to stay remembered.
+        var told = p.getStringSet("told", emptySet()).orEmpty()
+        var up = p.getStringSet("up", emptySet()).orEmpty()
+        (up - now).forEach { NotificationManagerCompat.from(context).cancel(4000 + slot(it)) }
+        up = up intersect now
+        for (n in items) {
             val key = n.optString("id")
-            if (key.isBlank()) continue
-            val told = p.getStringSet("told", emptySet()) ?: emptySet()
             if (key in told) continue
-            if (notify(context, if (key.startsWith("cover")) 4 else 5, n.optString("title"), n.optString("text"), n.optString("go")))
-                p.edit().putStringSet("told", (told.toList().takeLast(60) + key).toSet()).apply()
+            if (!notify(context, slot(key), n.optString("title"), n.optString("text"), n.optString("go"), once = true)) continue
+            told = ((told - now).toList().takeLast(80) + (told intersect now) + key).toSet()
+            up = up + key
         }
+        p.edit().putStringSet("told", told).putStringSet("up", up).apply()
     }
+
+    /** Where an alert sits: 1 to 3 are the fixed ones below, so these start at 100. */
+    private fun slot(key: String) = 100 + (key.hashCode() and 0xFFFFF)
 
     /** "Was this split?" — once per question, tapping opens Money where the page asks it. */
     @Synchronized
@@ -264,9 +274,10 @@ object Alerts {
     }
 
     /** [go] is where tapping it lands in the wallet (see the page's walletGo): "home", "charges", "ask". */
-    private fun notify(context: Context, id: Int, title: String, text: String, go: String): Boolean {
+    private fun notify(context: Context, id: Int, title: String, text: String, go: String, once: Boolean = false): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-        if (!fresh(context, id, title)) return false
+        // The page's own list is already told once each, so it doesn't wait its turn.
+        if (!once && !fresh(context, id, title)) return false
         val open = PendingIntent.getActivity(
             context, 4000 + id, Intent(context, MainActivity::class.java).putExtra("go", go),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -278,7 +289,7 @@ object Alerts {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!once)
             .build()
         return runCatching { NotificationManagerCompat.from(context).notify(4000 + id, n) }.isSuccess
     }

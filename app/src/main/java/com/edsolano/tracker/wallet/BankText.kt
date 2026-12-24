@@ -102,6 +102,14 @@ object BankText {
     fun envelope(name: String, charges: List<Charge>): Boolean =
         past(name, charges)?.let { it.category == "Groceries" || it.category == "Gas" } ?: GAS_OR_GROCERIES.containsMatchIn(name)
 
+    private val GAS = Regex("\\b(chevron|shell|circle k|quiktrip|qt|arco|exxon|mobil|76|speedway|gas station)\\b", RegexOption.IGNORE_CASE)
+
+    /** Which of the two it comes out of, "Groceries" or "Gas", or null when it's spending money. */
+    fun kind(name: String, charges: List<Charge>): String? = when {
+        !envelope(name, charges) -> null
+        else -> past(name, charges)?.category ?: if (GAS.containsMatchIn(name)) "Gas" else "Groceries"
+    }
+
     /**
      * What he's been told about that the wallet page doesn't show yet. Each charge settles one
      * alert: the exact amount first, then the same store for up to 35% more (a tip added later).

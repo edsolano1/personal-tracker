@@ -75,6 +75,13 @@ object BankAlerts {
     private fun pageLeft(c: Context): Double? =
         runCatching { JSONObject(prefs(c).getString("page", null)!!).getDouble("left") }.getOrNull()
 
+    /** What's left for groceries or gas, once the ones the page hasn't seen yet are taken off. */
+    private fun needLeft(c: Context, kind: String, waiting: List<Told>, charges: List<Charge>): Double? = runCatching {
+        val a = JSONObject(prefs(c).getString("page", null)!!).getJSONArray("needs")
+        val n = List(a.length()) { a.getJSONObject(it) }.first { it.getString("name") == kind }
+        n.getDouble("left") - waiting.filter { BankText.kind(it.merchant, charges) == kind }.sumOf { it.amount }
+    }.getOrNull()
+
     private fun charges(c: Context): List<Charge> = runCatching {
         val a = JSONObject(prefs(c).getString("page", null)!!).getJSONArray("charges")
         List(a.length()) { i ->
@@ -149,9 +156,14 @@ object BankAlerts {
         val envelope = BankText.envelope(buy.merchant, charges)
         val list = told(c) + Told(name, buy.amount, now, LocalDate.now().toString(), envelope, charges.map { it.id }.toSet())
 
-        val left = pageLeft(c)?.let { BankText.left(it, BankText.waiting(list, charges)) }
+        val waiting = BankText.waiting(list, charges)
+        val left = pageLeft(c)?.let { BankText.left(it, waiting) }
+        val kind = if (envelope) BankText.kind(buy.merchant, charges) else null
+        val need = kind?.let { needLeft(c, it, waiting, charges) }
         val text = when {
             left == null -> "Charged on $bank"
+            need != null && need < 0 -> "$kind is about ${dollars(-need)} over"
+            need != null -> "About ${dollars(need)} left for ${kind.lowercase()}"
             left < 0 && !envelope -> "About ${dollars(-left)} over your spending money"
             envelope -> "From groceries & gas. About ${dollars(maxOf(left, 0.0))} still left to spend"
             else -> "About ${dollars(left)} left to spend"

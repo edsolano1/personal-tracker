@@ -8,6 +8,17 @@ import org.junit.Test
 
 /** Made-up pop-ups in the shapes banks commonly use; not copied from a real account. */
 class BankTextTest {
+    @Test
+    fun groceriesAndGasAreToldApart() {
+        assertEquals("Groceries", BankText.kind("Costco Wholesale", emptyList()))
+        assertEquals("Gas", BankText.kind("CHEVRON 0091", emptyList()))
+        assertEquals(null, BankText.kind("In-N-Out Burger", emptyList()))
+        // What the wallet filed it under last time wins.
+        val gas = Charge("1", "Costco", "COSTCO GAS", 40.0, "2026-12-01", "Gas")
+        assertEquals("Gas", BankText.kind("Costco", listOf(gas)))
+        assertEquals(null, BankText.kind("Costco", listOf(gas.copy(category = "Shopping"))))
+    }
+
     private fun reads(title: String, body: String, merchant: String, amount: Double) =
         assertEquals(Purchase(merchant, amount), BankText.parse(title, body))
 
