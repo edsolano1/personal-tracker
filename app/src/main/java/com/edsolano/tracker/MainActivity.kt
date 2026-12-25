@@ -77,6 +77,17 @@ class MainActivity : ComponentActivity() {
         @android.webkit.JavascriptInterface
         fun openAlerts() { runOnUiThread { alertsOpen = true } }
 
+        /** The home screen widget: "on" once it's placed, "off" when it isn't, "" when his launcher can't add one. */
+        @android.webkit.JavascriptInterface
+        fun widget(): String = when {
+            com.edsolano.tracker.widget.WalletWidget.placed(this@MainActivity) -> "on"
+            android.appwidget.AppWidgetManager.getInstance(this@MainActivity).isRequestPinAppWidgetSupported -> "off"
+            else -> ""
+        }
+
+        @android.webkit.JavascriptInterface
+        fun addWidget() { runOnUiThread { com.edsolano.tracker.widget.WalletWidget.offer(this@MainActivity) } }
+
         /** The transfer list's bank buttons: the bank's own app, at its transfer or Zelle screen when it can. */
         @android.webkit.JavascriptInterface
         fun openBank(bank: String, what: String) { runOnUiThread { com.edsolano.tracker.wallet.BankApps.open(this@MainActivity, bank, what) } }
@@ -177,6 +188,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         alertsOn = com.edsolano.tracker.wallet.BankAlerts.granted(this)
+        com.edsolano.tracker.widget.WalletWidget.refresh(this)
         if (!alertsOn && com.edsolano.tracker.wallet.BankAlerts.firstLook(this)) alertsOpen = true
         // Look for a new version every time the app comes forward, not only on a cold start
         // (Android keeps the app alive in the background, so onCreate rarely runs).
@@ -203,7 +215,11 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(locked) {
             // Out of reach of touch and screen readers too, not just covered.
             appWeb.visibility = if (locked) android.view.View.INVISIBLE else android.view.View.VISIBLE
-            if (!locked) chat.uncover()
+            if (!locked) {
+                chat.uncover()
+                kotlinx.coroutines.delay(1200)
+                com.edsolano.tracker.widget.WalletWidget.offerOnce(this@MainActivity)
+            }
         }
         androidx.compose.animation.AnimatedVisibility(
             locked, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.fadeOut(),

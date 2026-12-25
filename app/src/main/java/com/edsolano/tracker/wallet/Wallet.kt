@@ -311,6 +311,7 @@ class WalletCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
         }
         delay(45_000) // long enough for the page to sign in, ask Monarch and report twice
         main.post { web?.destroy() }
+        com.edsolano.tracker.widget.WalletWidget.refresh(applicationContext)
         return Result.success()
     }
 }

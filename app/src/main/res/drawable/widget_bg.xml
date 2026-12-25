@@ -1,0 +1,4 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
+    <gradient android:angle="270" android:startColor="#8FD0EE" android:endColor="#EAF8F1" />
+</shape>

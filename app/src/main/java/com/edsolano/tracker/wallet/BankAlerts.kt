@@ -14,9 +14,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.edsolano.tracker.MainActivity
 import com.edsolano.tracker.R
+import com.edsolano.tracker.widget.WalletNow
+import com.edsolano.tracker.widget.WalletWidget
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -70,10 +73,24 @@ object BankAlerts {
             JSONObject(json).getDouble("left")
             prefs(c).edit().putString("page", json).apply()
         }
+        WalletWidget.refresh(c)
     }
 
     private fun pageLeft(c: Context): Double? =
         runCatching { JSONObject(prefs(c).getString("page", null)!!).getDouble("left") }.getOrNull()
+
+    /**
+     * What the home screen widget shows: the page's number less what was bought since. A purchase from before
+     * this paycheck, or one the page never matched after two days, doesn't hold the number down.
+     */
+    fun now(c: Context): WalletNow {
+        val o = runCatching { JSONObject(prefs(c).getString("page", null)!!) }.getOrNull() ?: return WalletNow(null, null, null, null)
+        fun day(k: String) = runCatching { LocalDate.parse(o.getString(k)) }.getOrNull()
+        val from = day("from")
+        val new = told(c).filter { System.currentTimeMillis() - it.at < 2 * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
+        val left = runCatching { BankText.left(o.getDouble("left"), BankText.waiting(new, charges(c))) }.getOrNull()
+        return WalletNow(left, from, day("payday"), runCatching { OffsetDateTime.parse(o.getString("at")).toInstant() }.getOrNull())
+    }
 
     /** What's left for groceries or gas, once the ones the page hasn't seen yet are taken off. */
     private fun needLeft(c: Context, kind: String, waiting: List<Told>, charges: List<Charge>): Double? = runCatching {
@@ -172,6 +189,7 @@ object BankAlerts {
         if (!post(c, id, headline, text, bank, n.contentIntent)) return false
         save(c, list)
         p.edit().putString("lastCaught", headline).apply()
+        WalletWidget.refresh(c)
         return replaces(c)
     }
 

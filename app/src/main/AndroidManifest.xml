@@ -34,6 +34,14 @@
 
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
 
+        <!-- What's left in his wallet, on the home screen. -->
+        <receiver android:name=".widget.WalletWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+
         <!-- Reads the bank apps' purchase pop-ups. He turns it on himself in Android's settings. -->
         <service
             android:name=".wallet.BankListener"

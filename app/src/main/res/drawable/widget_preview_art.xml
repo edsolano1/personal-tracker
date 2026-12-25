@@ -1,0 +1,29 @@
+<!-- The widget's sky, hills and wallet, for the widget picker. The real one is drawn by WidgetArt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="164dp" android:height="170dp" android:viewportWidth="164" android:viewportHeight="170">
+    <path android:fillColor="#FFD25C" android:pathData="M118,82a14,14 0 1,0 28,0a14,14 0 1,0 -28,0z" />
+    <path android:fillColor="#C3E8CF" android:pathData="M0,170V132C49,105 74,139 115,122Q144,114 164,131V170z" />
+    <path android:fillColor="#94CFAF" android:pathData="M0,170V156C49,129 74,163 115,146Q144,138 164,155V170z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M20,144H144" />
+    <path android:strokeColor="#1F9E5C" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M20,144H82" />
+    <group android:translateX="82" android:translateY="142" android:scaleX="0.74" android:scaleY="0.74">
+            <group android:translateX="-3.2" android:translateY="-34" android:rotation="-7.5">
+                <path android:fillColor="#1F6E48" android:pathData="M-9,-30h18v34h-18z" />
+                <path android:fillColor="#5FE09A" android:pathData="M-7.9,-28.9h15.8v31.8h-15.8z" />
+            </group>
+            <group android:translateX="0.0" android:translateY="-34" android:rotation="0.0">
+                <path android:fillColor="#1F6E48" android:pathData="M-9,-30h18v34h-18z" />
+                <path android:fillColor="#3FC47A" android:pathData="M-7.9,-28.9h15.8v31.8h-15.8z" />
+            </group>
+            <group android:translateX="3.2" android:translateY="-34" android:rotation="7.5">
+                <path android:fillColor="#1F6E48" android:pathData="M-9,-30h18v34h-18z" />
+                <path android:fillColor="#5FE09A" android:pathData="M-7.9,-28.9h15.8v31.8h-15.8z" />
+            </group>
+        <path android:fillColor="#125C38" android:pathData="M-20,-38H20a9,9 0 0,1 9,9v13a9,9 0 0,1 -9,9H-20a9,9 0 0,1 -9,-9v-13a9,9 0 0,1 9,-9z" />
+        <path android:fillColor="#0C4529" android:pathData="M-20,-38H20a9,9 0 0,1 9,9v2H-29v-2a9,9 0 0,1 9,-9z" />
+        <path android:fillColor="#FFC93C" android:pathData="M17.5,-27h8a6.5,6.5 0 0,1 0,13h-8a6.5,6.5 0 0,1 0,-13z" />
+        <path android:fillColor="#FFC93C" android:pathData="M-34,-10H34v6H-34z" />
+        <path android:fillColor="#15201A" android:pathData="M-27,-2a8,8 0 1,0 16,0a8,8 0 1,0 -16,0z" />
+        <path android:fillColor="#15201A" android:pathData="M11,-2a8,8 0 1,0 16,0a8,8 0 1,0 -16,0z" />
+    </group>
+</vector>
