@@ -73,7 +73,7 @@ class WidgetSheet : Activity() {
         val gap = dp(8)
         val area = Rect((bars?.left ?: 0) + gap, (bars?.top ?: 0) + gap, root.width - (bars?.right ?: 0) - gap, root.height - (bars?.bottom ?: 0) - gap)
         val spot = intent.sourceBounds?.takeIf { it.width() > 0 && it.height() > 0 && Rect.intersects(it, area) && !moved }
-        val w = min(max(spot?.width() ?: 0, dp(280)), area.width())
+        val w = min(max(spot?.width() ?: 0, dp(260)), area.width())
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(area.height(), View.MeasureSpec.AT_MOST))
         val h = card.measuredHeight
         val x = (spot?.left ?: ((root.width - w) / 2)).coerceIn(area.left, area.right - w)
