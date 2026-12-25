@@ -42,6 +42,16 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
 
+        <!-- The widget opened up: his last five purchases, over the home screen. -->
+        <activity
+            android:name=".widget.WidgetSheet"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_name"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WidgetSheet" />
+
         <!-- Reads the bank apps' purchase pop-ups. He turns it on himself in Android's settings. -->
         <service
             android:name=".wallet.BankListener"

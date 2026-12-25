@@ -10,11 +10,15 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** What's in the wallet: [left] is null until the page has been read once, [at] is when its numbers were made. */
-data class WalletNow(val left: Double?, val from: LocalDate?, val payday: LocalDate?, val at: Instant?)
+data class WalletNow(val left: Double?, val payday: LocalDate?, val at: Instant?, val recent: List<Recent> = emptyList())
+
+/** One of the last few purchases. [amount] is minus for money out; [day] is yyyy-MM-dd. */
+data class Recent(val name: String, val amount: Double, val day: String)
 
 /** The widget's words. Labels and numbers only. */
 object WidgetText {
     private const val OLD_HOURS = 5L
+    const val ROWS = 5
 
     fun money(n: Double?): String {
         if (n == null) return "$ –"
@@ -22,30 +26,40 @@ object WidgetText {
         return (if (n < 0 && r > 0) "−$" else "$") + String.format(Locale.US, "%,d", r)
     }
 
-    /** Old numbers say how old they are. */
-    fun label(now: WalletNow, clock: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
-        val at = now.at ?: return "Left until payday"
-        if (ChronoUnit.HOURS.between(at, clock) < OLD_HOURS) return "Left until payday"
+    /** Plus is money in, minus is money out. */
+    fun signed(n: Double): String = (if (n > 0) "+$" else "−$") + String.format(Locale.US, "%,.2f", abs(n))
+
+    /** Old numbers say how old they are; fresh ones say nothing. */
+    fun old(now: WalletNow, clock: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = now.at ?: return ""
+        if (ChronoUnit.HOURS.between(at, clock) < OLD_HOURS) return ""
         val t = at.atZone(zone)
         val today = t.toLocalDate() == clock.atZone(zone).toLocalDate()
-        return "Left, as of " + t.format(DateTimeFormatter.ofPattern(if (today) "h:mm a" else "EEE h a", Locale.US))
+        return "as of " + t.format(DateTimeFormatter.ofPattern(if (today) "h:mm a" else "EEE h a", Locale.US))
     }
 
-    fun days(now: WalletNow, today: LocalDate = LocalDate.now()): String {
-        val n = ChronoUnit.DAYS.between(today, now.payday ?: return "")
-        return when {
-            n < 0 -> ""
-            n == 0L -> "Payday"
-            n == 1L -> "1 day"
-            else -> "$n days"
+    fun until(now: WalletNow, today: LocalDate = LocalDate.now()): String {
+        val n = ChronoUnit.DAYS.between(today, now.payday ?: return "Left until payday")
+        return "Left until payday" + when {
+            n <= 0 -> ""
+            n == 1L -> " · 1 day"
+            else -> " · $n days"
         }
     }
 
-    /** How far along the paycheck is, 0 to 1. Null when the page hasn't said. */
-    fun along(now: WalletNow, today: LocalDate): Float? {
-        val from = now.from ?: return null
-        val span = ChronoUnit.DAYS.between(from, now.payday ?: return null)
-        if (span <= 0) return null
-        return (ChronoUnit.DAYS.between(from, today).toFloat() / span).coerceIn(0f, 1f)
+    fun day(day: String, today: LocalDate = LocalDate.now()): String {
+        val d = runCatching { LocalDate.parse(day) }.getOrNull() ?: return ""
+        return when (ChronoUnit.DAYS.between(d, today)) {
+            0L -> "Today"
+            1L -> "Yesterday"
+            else -> d.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+        }
     }
+
+    /** The bank's pop-ups the page doesn't show yet go first; the rest is the page's own list, newest day first. */
+    fun recent(waiting: List<Recent>, page: List<Recent>): List<Recent> =
+        (waiting.reversed() + page).sortedByDescending { it.day }.take(ROWS)
+
+    /** How many purchases fit under the number once the widget is made tall, in dp. Fewer than three isn't worth it. */
+    fun rows(height: Float): Int = ((height - 76) / 40).toInt().coerceIn(0, ROWS).let { if (it < 3) 0 else it }
 }

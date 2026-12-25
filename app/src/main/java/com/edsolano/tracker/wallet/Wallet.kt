@@ -173,6 +173,10 @@ object Wallet {
         @JavascriptInterface
         fun charges(json: String) = BankAlerts.page(context, json)
 
+        /** The last five purchases and their pictures, for the home screen widget. */
+        @JavascriptInterface
+        fun recent(json: String) = BankAlerts.recent(context, json)
+
         /** What needs him now (checking short, a bank to reconnect), each alerted once. */
         @JavascriptInterface
         fun notes(json: String) = Alerts.notes(context, json)

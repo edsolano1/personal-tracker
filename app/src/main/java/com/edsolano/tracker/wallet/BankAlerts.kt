@@ -14,8 +14,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.edsolano.tracker.MainActivity
 import com.edsolano.tracker.R
+import com.edsolano.tracker.widget.Recent
 import com.edsolano.tracker.widget.WalletNow
 import com.edsolano.tracker.widget.WalletWidget
+import com.edsolano.tracker.widget.WidgetPics
+import com.edsolano.tracker.widget.WidgetText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -76,6 +79,26 @@ object BankAlerts {
         WalletWidget.refresh(c)
     }
 
+    /** The page's last five, with their pictures, for the widget (his ask, 2026-12-25). */
+    fun recent(c: Context, json: String) {
+        runCatching {
+            val a = JSONArray(json)
+            WidgetPics.save(c, a) { WalletWidget.refresh(c, force = true) }
+            val out = JSONArray()
+            for (i in 0 until minOf(a.length(), WidgetText.ROWS)) a.getJSONObject(i).run {
+                out.put(JSONObject().put("m", getString("m")).put("a", getDouble("a")).put("d", getString("d")))
+            }
+            prefs(c).edit().putString("recent", out.toString()).apply()
+        }
+        WalletWidget.refresh(c, force = true)
+    }
+
+    /** From the page; before it has sent its own list, the newest charges it told the alerts about. */
+    private fun recent(c: Context): List<Recent> = runCatching {
+        val a = JSONArray(prefs(c).getString("recent", null)!!)
+        List(a.length()) { i -> a.getJSONObject(i).run { Recent(getString("m"), getDouble("a"), getString("d")) } }
+    }.getOrElse { charges(c).map { Recent(it.merchant, -it.spent, it.day) } }
+
     private fun pageLeft(c: Context): Double? =
         runCatching { JSONObject(prefs(c).getString("page", null)!!).getDouble("left") }.getOrNull()
 
@@ -84,12 +107,16 @@ object BankAlerts {
      * this paycheck, or one the page never matched after two days, doesn't hold the number down.
      */
     fun now(c: Context): WalletNow {
-        val o = runCatching { JSONObject(prefs(c).getString("page", null)!!) }.getOrNull() ?: return WalletNow(null, null, null, null)
+        val o = runCatching { JSONObject(prefs(c).getString("page", null)!!) }.getOrNull() ?: return WalletNow(null, null, null)
         fun day(k: String) = runCatching { LocalDate.parse(o.getString(k)) }.getOrNull()
         val from = day("from")
         val new = told(c).filter { System.currentTimeMillis() - it.at < 2 * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
-        val left = runCatching { BankText.left(o.getDouble("left"), BankText.waiting(new, charges(c))) }.getOrNull()
-        return WalletNow(left, from, day("payday"), runCatching { OffsetDateTime.parse(o.getString("at")).toInstant() }.getOrNull())
+        val waiting = BankText.waiting(new, charges(c))
+        val left = runCatching { BankText.left(o.getDouble("left"), waiting) }.getOrNull()
+        return WalletNow(
+            left, day("payday"), runCatching { OffsetDateTime.parse(o.getString("at")).toInstant() }.getOrNull(),
+            WidgetText.recent(waiting.map { Recent(it.merchant, -it.amount, it.day) }, recent(c)),
+        )
     }
 
     /** What's left for groceries or gas, once the ones the page hasn't seen yet are taken off. */

@@ -6,8 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -16,13 +14,11 @@ import android.widget.RemoteViews
 import com.edsolano.tracker.MainActivity
 import com.edsolano.tracker.R
 import com.edsolano.tracker.wallet.BankAlerts
-import java.time.LocalDate
-import kotlin.math.min
 
 /**
- * The home screen widget (his ask, 2026-12-25): what's left in his wallet. The number is the one on the
- * wallet page, less any purchase his bank already popped up about that the page doesn't show yet, so it
- * drops the moment he spends. The wallet rolls along the track from one payday to the next.
+ * The home screen widget (his ask, 2026-12-25): just the number, what's left in his wallet. A tap opens it up
+ * to his last five purchases (WidgetSheet), and so does making it tall. The number is the one on the wallet
+ * page, less any purchase his bank already popped up about that the page doesn't show yet.
  */
 class WalletWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -56,13 +52,13 @@ class WalletWidget : AppWidgetProvider() {
 
         /** The page reports every few seconds, so the widget is only drawn again when what it shows changed. */
         @Synchronized
-        fun refresh(c: Context) {
+        fun refresh(c: Context, force: Boolean = false) {
             runCatching {
                 val ids = ids(c)
                 if (ids.isEmpty()) return
                 val now = BankAlerts.now(c)
-                val key = "${WidgetText.money(now.left)}|${WidgetText.label(now)}|${WidgetText.days(now)}|${ids.joinToString()}"
-                if (key == shown) return
+                val key = "${WidgetText.money(now.left)}|${WidgetText.old(now)}|${now.recent}|${WidgetLook.of(c).light}|${ids.joinToString()}"
+                if (key == shown && !force) return
                 val m = AppWidgetManager.getInstance(c)
                 ids.forEach { draw(c, m, it, now) }
                 shown = key
@@ -75,53 +71,53 @@ class WalletWidget : AppWidgetProvider() {
             val sizes = (if (Build.VERSION.SDK_INT >= 33) o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
             else o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES))
                 ?.filter { it.width > 40 && it.height > 30 }?.distinct()?.take(6).orEmpty()
-                .ifEmpty { listOf(SizeF(160f, 84f), SizeF(160f, 170f)) }
+                .ifEmpty { listOf(SizeF(110f, 40f), SizeF(180f, 280f)) }
             m.updateAppWidget(id, RemoteViews(sizes.associateWith { views(c, it, now) }))
         }
 
         internal fun views(c: Context, s: SizeF, now: WalletNow): RemoteViews {
-            val tall = WidgetArt.tall(s.height)
-            val v = RemoteViews(c.packageName, if (tall) R.layout.widget_tall else R.layout.widget_short)
+            val look = WidgetLook.of(c)
+            val d = c.resources.displayMetrics.density
+            val v = RemoteViews(c.packageName, R.layout.widget_number)
             val number = WidgetText.money(now.left)
-            val over = (now.left ?: 0.0) <= -0.5
-            val days = WidgetText.days(now)
-            val label = WidgetText.label(now).let { if (s.width < 130f) it.replace("Left until", "Until") else it }
-            v.setImageViewBitmap(R.id.w_scene, scene(c, s, now))
+            val old = if (s.height >= 56) WidgetText.old(now) else ""
+            v.setInt(android.R.id.background, "setBackgroundResource", look.glass)
             v.setTextViewText(R.id.w_number, number)
-            v.setTextViewText(R.id.w_label, label)
-            v.setTextColor(R.id.w_number, if (over) 0xFFA3170F.toInt() else 0xFF15201A.toInt())
-            v.setTextColor(R.id.w_label, if (over) 0xFF5B2019.toInt() else 0xFF33423A.toInt())
-            if (tall) {
-                v.setTextViewText(R.id.w_days, days)
-                v.setTextColor(R.id.w_days, if (over) 0xFF5B2019.toInt() else 0xFF33423A.toInt())
-                v.setViewVisibility(R.id.w_days, if (days.isEmpty()) View.GONE else View.VISIBLE)
-            } else {
-                val art = WidgetArt.hasWallet(s.width, s.height)
-                val d = c.resources.displayMetrics.density
-                v.setViewPadding(R.id.w_box, ((if (art) 16 else 14) * d).toInt(), (9 * d).toInt(), 0, ((if (art) 20 else 7) * d).toInt())
-                // Keeps the number clear of the wallet parked on the right.
-                val room = if (WidgetArt.wide(s.width)) s.width - 148 else if (art) 62f else 14f
-                v.setViewLayoutMargin(R.id.w_number, RemoteViews.MARGIN_END, room, android.util.TypedValue.COMPLEX_UNIT_DIP)
+            v.setTextColor(R.id.w_number, if ((now.left ?: 0.0) <= -0.5) look.minus else look.ink)
+            v.setTextViewText(R.id.w_old, old)
+            v.setTextColor(R.id.w_old, look.muted)
+            v.setViewVisibility(R.id.w_old, if (old.isEmpty()) View.GONE else View.VISIBLE)
+
+            val list = if (s.width < 150) emptyList() else now.recent.take(WidgetText.rows(s.height))
+            // A big card with only the number keeps it and its small line together in the middle.
+            val side = ((if (s.width < 110) 10 else 18) * d).toInt()
+            val ends = (if (list.isEmpty()) maxOf(6f, (s.height - 84) / 2) else 6f).times(d).toInt()
+            v.setViewPadding(android.R.id.background, side, ends, side, ends)
+            v.removeAllViews(R.id.w_list)
+            v.setViewVisibility(R.id.w_list, if (list.isEmpty()) View.GONE else View.VISIBLE)
+            list.forEach { r ->
+                v.addView(R.id.w_list, RemoteViews(c.packageName, R.layout.widget_row).apply {
+                    setImageViewBitmap(R.id.r_pic, WidgetPics.tile(c, r.name))
+                    setTextViewText(R.id.r_name, r.name)
+                    setTextColor(R.id.r_name, look.ink)
+                    setTextViewText(R.id.r_amount, WidgetText.signed(r.amount))
+                    setTextColor(R.id.r_amount, if (r.amount > 0) look.plus else look.minus)
+                })
             }
-            v.setContentDescription(android.R.id.background, listOf(number, label, days).filter { it.isNotEmpty() }.joinToString(", "))
+            if (list.isEmpty()) v.setContentDescription(android.R.id.background, listOf(number, "left until payday", old).filter { it.isNotEmpty() }.joinToString(", "))
+            // The list already showing: a tap goes to the wallet. Just the number: a tap opens it up right there.
+            // That one stays changeable so the home screen can say where the widget sits.
             v.setOnClickPendingIntent(
                 android.R.id.background,
-                PendingIntent.getActivity(
-                    c, 8000, Intent(c, MainActivity::class.java).putExtra("go", "home"),
+                if (list.isNotEmpty()) PendingIntent.getActivity(
+                    c, 8000, Intent(c, MainActivity::class.java).putExtra("go", "charges"),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ) else PendingIntent.getActivity(
+                    c, 8001, Intent(c, WidgetSheet::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
             return v
-        }
-
-        private fun scene(c: Context, s: SizeF, now: WalletNow): Bitmap {
-            // Sharp on his phone, but never so big that Android drops the update.
-            val k = min(c.resources.displayMetrics.density, 1100f / s.width)
-            val b = Bitmap.createBitmap((s.width * k).toInt().coerceAtLeast(1), (s.height * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(b)
-            canvas.scale(k, k)
-            WidgetArt.draw(canvas, s.width, s.height, now.left ?: 0.0, WidgetText.along(now, LocalDate.now()))
-            return b
         }
     }
 }
