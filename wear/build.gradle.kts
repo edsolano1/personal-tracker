@@ -12,8 +12,8 @@ android {
         applicationId = "com.edsolano.tracker"   // the same as the phone's, and signed the same, or the two can't talk
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {

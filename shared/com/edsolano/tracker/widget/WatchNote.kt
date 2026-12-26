@@ -10,9 +10,10 @@ data class Need(val name: String, val left: Double)
 
 /**
  * What the phone hands the watch (his ask, 2026-12-26). [of] is the most the wallet has had this paycheck, so the
- * ring around the number can show how much of it is left. Both apps read and write it here, so they can't disagree.
+ * ring around the number can show how much of it is left. [last] is the newest thing it knows: when the page's numbers
+ * were made, or a purchase the bank's app reported after that. Both apps read and write it here, so they can't disagree.
  */
-data class WatchNote(val now: WalletNow, val of: Double, val needs: List<Need> = emptyList()) {
+data class WatchNote(val now: WalletNow, val of: Double, val needs: List<Need> = emptyList(), val last: Instant? = null) {
     /** How much of the ring is filled, 0 to 1. */
     val fill: Float get() = (now.left ?: 0.0).let { if (it <= 0) 0f else if (of <= it) 1f else (it / of).toFloat() }
 
@@ -21,6 +22,7 @@ data class WatchNote(val now: WalletNow, val of: Double, val needs: List<Need> =
             now.left?.let { put("left", it) }
             now.payday?.let { put("payday", "$it") }
             now.at?.let { put("at", "$it") }
+            last?.let { put("last", "$it") }
         }
         .put("needs", JSONArray(needs.map { JSONObject().put("n", it.name).put("a", it.left) }))
         .put("recent", JSONArray(now.recent.map { JSONObject().put("m", it.name).put("a", it.amount).put("d", it.day) }))
@@ -28,6 +30,10 @@ data class WatchNote(val now: WalletNow, val of: Double, val needs: List<Need> =
 
     companion object {
         const val PATH = "/wallet"
+
+        /** The watch asking the phone for the newest numbers, and what it can do that the phone should know about. */
+        const val ASK = "/ask-wallet"
+        const val SHOWS_ALERTS = "wallet_alerts"
 
         /** Null when it can't be read, so a bad one never replaces a good one. */
         fun read(json: String?): WatchNote? = runCatching {
@@ -42,6 +48,7 @@ data class WatchNote(val now: WalletNow, val of: Double, val needs: List<Need> =
                 ),
                 o.optDouble("of", 0.0),
                 list("needs") { Need(it.getString("n"), it.getDouble("a")) },
+                runCatching { Instant.parse(o.getString("last")) }.getOrNull(),
             )
         }.getOrNull()
 

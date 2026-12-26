@@ -80,7 +80,7 @@ object BankAlerts {
     fun page(c: Context, json: String) {
         runCatching {
             JSONObject(json).getDouble("left")
-            prefs(c).edit().putString("page", json).apply()
+            prefs(c).edit().putString("page", json).putLong("pageAt", System.currentTimeMillis()).apply()
         }
         WalletWidget.refresh(c)
         Balances.show(c)
@@ -107,6 +107,15 @@ object BankAlerts {
         val a = JSONArray(prefs(c).getString("recent", null)!!)
         List(a.length()) { i -> a.getJSONObject(i).run { Recent(getString("m"), getDouble("a"), getString("d")) } }
     }.getOrElse { charges(c).map { Recent(it.merchant, -it.spent, it.day) } }
+
+    /** How long ago the page was last read, in milliseconds. Below zero is never. */
+    fun age(c: Context): Long = prefs(c).getLong("pageAt", 0L).let { if (it == 0L) -1 else System.currentTimeMillis() - it }
+
+    /** The page's own numbers are over an hour old, so it just asked the banks for new ones. */
+    fun behind(c: Context): Boolean = runCatching {
+        val at = OffsetDateTime.parse(JSONObject(prefs(c).getString("page", null)!!).getString("at")).toInstant().toEpochMilli()
+        System.currentTimeMillis() - at > 60 * 60_000L
+    }.getOrDefault(false)
 
     private fun pageLeft(c: Context): Double? =
         runCatching { JSONObject(prefs(c).getString("page", null)!!).getDouble("left") }.getOrNull()
@@ -135,7 +144,8 @@ object BankAlerts {
         val charges = charges(c)
         val waiting = BankText.waiting(recentlyTold(c, runCatching { LocalDate.parse(o.getString("from")) }.getOrNull()), charges)
         val spent = waiting.groupBy { BankText.kind(it.merchant, charges) }.mapValues { (_, l) -> l.sumOf { it.amount } }
-        return WatchNote(now, maxOf(o.optDouble("of", left), left), needs(o).map { (name, n) -> Need(name, n - (spent[name] ?: 0.0)) })
+        val last = listOfNotNull(now.at, waiting.maxOfOrNull { it.at }?.let(java.time.Instant::ofEpochMilli)).maxOrNull()
+        return WatchNote(now, maxOf(o.optDouble("of", left), left), needs(o).map { (name, n) -> Need(name, n - (spent[name] ?: 0.0)) }, last)
     }
 
     private fun recentlyTold(c: Context, from: LocalDate?) =
@@ -344,8 +354,10 @@ object BankAlerts {
             .setContentIntent(open)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setLocalOnly(Watch.shows(c, what))
         if (bankPage != null) b.addAction(0, "Open $bank", bankPage)
         return runCatching { m.notify("spend", id, b.build()) }.onFailure { Log.w("BankAlerts", "couldn't post", it) }.isSuccess
+            .also { if (it) Watch.alert(c, title, text, what) }
     }
 }
 

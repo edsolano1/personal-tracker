@@ -55,6 +55,18 @@
             android:taskAffinity=""
             android:theme="@style/Theme.WidgetSheet" />
 
+        <!-- The watch asking for the newest numbers, and saying whether it shows alerts itself. -->
+        <service android:name=".wallet.WatchLink" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/ask-wallet" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />
+                <data android:scheme="wear" android:host="*" />
+            </intent-filter>
+        </service>
+
         <!-- Reads the bank apps' purchase pop-ups. He turns it on himself in Android's settings. -->
         <service
             android:name=".wallet.BankListener"

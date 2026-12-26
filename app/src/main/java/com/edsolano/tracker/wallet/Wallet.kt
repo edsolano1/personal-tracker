@@ -21,9 +21,13 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.edsolano.tracker.MainActivity
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
@@ -42,6 +46,9 @@ object Wallet {
         PAGE + (context.getSharedPreferences("wallet-link", Context.MODE_PRIVATE)
             .getString("key", null)?.let { "#k=$it" } ?: "")
     const val CHANNEL = "wallet"
+
+    /** When a page last finished handing over its numbers. */
+    @Volatile var readAt = 0L
 
     /**
      * Runs in every frame (the wallet lives in an iframe on claude.ai) and reports what
@@ -174,7 +181,10 @@ object Wallet {
 
         /** The last five purchases and their pictures, for the home screen widget. */
         @JavascriptInterface
-        fun recent(json: String) = BankAlerts.recent(context, json)
+        fun recent(json: String) {
+            BankAlerts.recent(context, json)
+            readAt = System.currentTimeMillis()
+        }
 
         /** What's in every account, for the notification panel (Balances). */
         @JavascriptInterface
@@ -304,8 +314,10 @@ object Alerts {
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!once)
+            .setLocalOnly(Watch.shows(context, what))
             .build()
         return runCatching { NotificationManagerCompat.from(context).notify(4000 + id, n) }.isSuccess
+            .also { if (it) Watch.alert(context, title, text, what) }
     }
 }
 
@@ -314,7 +326,28 @@ object Alerts {
  * when the app is closed. Best effort: Android may run it later than asked.
  */
 class WalletCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    companion object {
+        /** Right away, because the watch asked. */
+        fun now(c: Context) {
+            WorkManager.getInstance(c).enqueueUniqueWork(
+                "watch-check", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<WalletCheckWorker>().setInputData(workDataOf("why" to "watch"))
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build(),
+            )
+        }
+
+        /** The page just asked the banks for newer numbers. They take a minute or two, so look once more for them. */
+        private fun again(c: Context) {
+            WorkManager.getInstance(c).enqueueUniqueWork(
+                "watch-check-again", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<WalletCheckWorker>().setInputData(workDataOf("why" to "again")).setInitialDelay(150, TimeUnit.SECONDS).build(),
+            )
+        }
+    }
+
     override suspend fun doWork(): Result {
+        val why = inputData.getString("why")
+        val began = System.currentTimeMillis()
         val main = Handler(Looper.getMainLooper())
         var web: WebView? = null
         main.post {
@@ -323,7 +356,14 @@ class WalletCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
                 it.loadUrl(Wallet.url(applicationContext))
             }
         }
-        delay(45_000) // long enough for the page to sign in, ask Monarch and report twice
+        if (why == null) delay(45_000) // long enough for the page to sign in, ask Monarch and report twice
+        else {
+            // Someone's looking at the watch: answer the moment the page has handed over its numbers.
+            while (Wallet.readAt < began && System.currentTimeMillis() - began < 30_000) delay(150)
+            if (why == "watch") Watch.answer(applicationContext, busy = false)
+            delay(7_000) // the page's own reports, and its request to the banks
+            if (why == "watch" && BankAlerts.behind(applicationContext)) again(applicationContext)
+        }
         main.post { web?.destroy() }
         com.edsolano.tracker.widget.WalletWidget.refresh(applicationContext)
         Balances.show(applicationContext)

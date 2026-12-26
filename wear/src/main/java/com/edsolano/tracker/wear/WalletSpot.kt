@@ -28,6 +28,7 @@ class WalletSpot : ComplicationDataSourceService() {
     override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
         fun answer() = listener.onComplicationData(spot(this, request.complicationType, Store.read(this), open(this)))
         if (Store.read(this) != null) answer() else Store.pull(this) { answer() }
+        Ask.fromFace(this)
     }
 
     companion object {

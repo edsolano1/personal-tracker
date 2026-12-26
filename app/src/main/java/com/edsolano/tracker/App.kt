@@ -13,6 +13,7 @@ class App : Application() {
         com.edsolano.tracker.widget.WalletWidget.refresh(this)
         com.edsolano.tracker.wallet.Balances.start(this)
         com.edsolano.tracker.wallet.Watch.send(this)
+        com.edsolano.tracker.wallet.Watch.look(this)
         // Finance only since 0.13.0: stop the old calendar jobs and drop the meal channels.
         WorkManager.getInstance(this).apply {
             cancelUniqueWork("refresh-30m")

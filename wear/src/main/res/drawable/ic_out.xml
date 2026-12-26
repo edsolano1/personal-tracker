@@ -1,0 +1,8 @@
+<!-- Money out: a bill with a minus. One flat shape, so Android can color it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M3.5,4h17a1.5,1.5 0,0 1,1.5 1.5v6.6a6.6,6.6 0,0 0,-9.4 3.9H3.5A1.5,1.5 0,0 1,2 14.500v-9A1.5,1.5 0,0 1,3.5 4zM12,7a3,3 0,1 0,0 6a3,3 0,0 0,0 -6z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M13.4,16.900h9v2.600h-9z" />
+</vector>

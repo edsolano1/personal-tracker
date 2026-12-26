@@ -38,6 +38,14 @@ object WidgetText {
         return "as of " + t.format(DateTimeFormatter.ofPattern(if (today) "h:mm a" else "EEE h a", Locale.US))
     }
 
+    /** When the newest thing in it happened. */
+    fun updated(at: Instant?, clock: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val t = at?.atZone(zone) ?: return ""
+        if (ChronoUnit.MINUTES.between(at, clock) < 2) return "Updated just now"
+        val today = t.toLocalDate() == clock.atZone(zone).toLocalDate()
+        return "Updated " + t.format(DateTimeFormatter.ofPattern(if (today) "h:mm a" else "EEE h:mm a", Locale.US))
+    }
+
     fun until(now: WalletNow, today: LocalDate = LocalDate.now()): String {
         val n = ChronoUnit.DAYS.between(today, now.payday ?: return "Left until payday")
         return "Left until payday" + when {

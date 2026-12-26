@@ -1,5 +1,8 @@
 package com.edsolano.tracker.wear
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
@@ -7,6 +10,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -21,43 +27,82 @@ import com.edsolano.tracker.widget.WidgetText
 
 private const val INK = 0xFFFFFFFF.toInt()
 private const val SOFT = 0xFFB4BFB8.toInt()
-private const val PLUS = 0xFF7BDCA6.toInt()
-private const val MINUS = 0xFFFF9C92.toInt()
+internal const val PLUS = 0xFF7BDCA6.toInt()
+internal const val MINUS = 0xFFFF9C92.toInt()
 
 /** What a tap on the number opens: the wallet, groceries and gas, and the last five purchases under it. */
 class WalletScreen : Activity() {
-    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> runOnUiThread { draw() } }
+    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+        if (k == "note" || k == "answered") runOnUiThread { heard() }
+    }
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The question it's waiting on, or 0. */
+    private var asking = 0L
+    private var away = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         draw()
+        if (Alerts.shouldAsk(this)) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        Alerts.tellPhone(this)
+    }
+
+    /** Every time he opens it or turns the screen back on, it asks the phone for the newest numbers. */
     override fun onStart() {
         super.onStart()
-        getSharedPreferences("wallet", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(changed)
-        Store.pull(this) {}
+        Store.prefs(this).registerOnSharedPreferenceChangeListener(changed)
+        Alerts.tellPhone(this)
+        asking = System.currentTimeMillis()
+        away = false
         draw()
+        Store.pull(this) {}
+        Ask.phone(this, asking, looking = true) { sent -> if (!sent) runOnUiThread { done(true) } }
+        main.postDelayed({ done(false) }, 35_000)
     }
 
     override fun onStop() {
-        getSharedPreferences("wallet", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(changed)
+        Store.prefs(this).unregisterOnSharedPreferenceChangeListener(changed)
+        main.removeCallbacksAndMessages(null)
         super.onStop()
     }
 
+    private fun heard() {
+        if (asking != 0L && Store.answered(this) == asking) done(false) else draw()
+    }
+
+    private fun done(phoneAway: Boolean) {
+        if (asking == 0L || isDestroyed) return
+        asking = 0L
+        away = phoneAway
+        draw()
+    }
+
     private var scroll: ScrollView? = null
+    private var was: Double? = null
 
     private fun draw() {
         val at = scroll?.scrollY ?: 0
-        val face = WalletFace(this, Store.read(this))
+        val note = Store.read(this)
+        val face = WalletFace(this, note, if (asking != 0L) Asking.YES else if (away) Asking.AWAY else Asking.NO, was)
+        was = note?.now?.left
         setContentView(face)
         // The bezel turns whatever has the focus.
         scroll = face.scroll.apply { requestFocus(); post { scrollTo(0, at) } }
     }
 }
 
-/** The screen itself: a ring that stays put at the edge, and everything else scrolling inside it. */
-class WalletFace(c: Context, note: WatchNote?) : FrameLayout(c) {
+enum class Asking { NO, YES, AWAY }
+
+/**
+ * The screen itself: a ring that stays put at the edge, and everything else scrolling inside it. A light goes around the
+ * ring while it's asking the phone. [was] is the number it showed before, so a change counts there instead of jumping.
+ */
+class WalletFace(c: Context, note: WatchNote?, asking: Asking = Asking.NO, was: Double? = null) : FrameLayout(c) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
     private fun text(s: String, size: Float, color: Int, weight: Int = 400) = TextView(context).apply {
@@ -110,8 +155,21 @@ class WalletFace(c: Context, note: WatchNote?) : FrameLayout(c) {
         val now = note?.now
         val left = now?.left
         col.put(text("Wallet", 14f, SOFT, 500), 0)
-        col.put(text(WidgetText.money(left), 44f, if ((left ?: 0.0) <= -0.5) MINUS else INK, 800).apply { letterSpacing = -.02f }, 4)
+        val ink = if ((left ?: 0.0) <= -0.5) MINUS else INK
+        val big = text(WidgetText.money(left), 44f, ink, 800).apply { letterSpacing = -.02f }
+        col.put(big, 4)
+        if (was != null && left != null && WidgetText.money(was) != WidgetText.money(left)) {
+            big.setTextColor(if (left < was) MINUS else PLUS)
+            ValueAnimator.ofFloat(0f, 1f).setDuration(900).apply {
+                addUpdateListener { big.text = WidgetText.money(was + (left - was) * it.animatedFraction) }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: Animator) { big.text = WidgetText.money(left); big.postDelayed({ big.setTextColor(ink) }, 400) }
+                })
+            }.start()
+        }
         val under = when {
+            asking == Asking.YES -> "Checking…"
+            asking == Asking.AWAY -> "Phone not connected"
             now == null -> "Open it on your phone"
             else -> WidgetText.old(now).ifEmpty { WidgetText.payday(now) }
         }
@@ -129,6 +187,8 @@ class WalletFace(c: Context, note: WatchNote?) : FrameLayout(c) {
                 )
             }
         }, 12)
+        val told = WidgetText.updated(note?.last ?: now?.at)
+        if (told.isNotEmpty() && !now?.recent.isNullOrEmpty()) col.put(text(told, 12f, SOFT), 14)
         now?.recent.orEmpty().forEachIndexed { i, r ->
             col.put(LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -141,19 +201,21 @@ class WalletFace(c: Context, note: WatchNote?) : FrameLayout(c) {
                     LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) },
                 )
                 addView(text(WidgetText.signed(r.amount), 14.5f, if (r.amount > 0) PLUS else MINUS, 600))
-            }, if (i == 0) 13 else 12, MATCH_PARENT)
+            }, if (i == 0) 8 else 12, MATCH_PARENT)
         }
         scroll.addView(col)
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> bend() }
         addView(scroll, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        addView(more, LayoutParams(dp(22), dp(4), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
-        addView(Ring(c, note?.fill ?: 0f, (left ?: 0.0) <= -0.5), LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(more, LayoutParams(dp(22), dp(4), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(15) })
+        addView(Ring(c, note?.fill ?: 0f, (left ?: 0.0) <= -0.5, asking == Asking.YES), LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 }
 
 /** How much of this paycheck's money is left, around the edge from the top. All red once it's over. */
-private class Ring(c: Context, val fill: Float, val over: Boolean) : View(c) {
+private class Ring(c: Context, val fill: Float, val over: Boolean, val asking: Boolean) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    private val began = SystemClock.uptimeMillis()
 
     override fun onDraw(k: Canvas) {
         val d = resources.displayMetrics.density
@@ -161,8 +223,13 @@ private class Ring(c: Context, val fill: Float, val over: Boolean) : View(c) {
         val in_ = 6 * d
         p.color = if (over) MINUS else 0xFF24322A.toInt()
         k.drawArc(in_, in_, width - in_, height - in_, 0f, 360f, false, p)
-        if (over || fill <= 0f) return
-        p.color = PLUS
-        k.drawArc(in_, in_, width - in_, height - in_, -90f, 360f * fill, false, p)
+        if (!over && fill > 0f) {
+            p.color = PLUS
+            k.drawArc(in_, in_, width - in_, height - in_, -90f, 360f * fill, false, p)
+        }
+        if (!asking) return
+        p.color = 0xE6FFFFFF.toInt()
+        k.drawArc(in_, in_, width - in_, height - in_, -90f + (SystemClock.uptimeMillis() - began) % 1400 * 360f / 1400, 22f, false, p)
+        postInvalidateOnAnimation()
     }
 }
