@@ -1,0 +1,8 @@
+<!-- A bank needs him. One flat shape, so Android can color it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,2.500L22,7.700v1.800H2V7.700z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M4.500,11h2.700v6.200H4.500zM10.650,11h2.700v6.200h-2.700zM16.800,11h2.700v6.200h-2.700zM2.500,18.700h19v2.600h-19z" />
+</vector>

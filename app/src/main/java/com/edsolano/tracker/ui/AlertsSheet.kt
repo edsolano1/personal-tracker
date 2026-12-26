@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.edsolano.tracker.wallet.Balances
 import com.edsolano.tracker.wallet.BankAlerts
 import com.edsolano.tracker.wallet.BankListener
 
@@ -51,6 +52,7 @@ fun AlertsSheet(granted: Boolean, onClose: () -> Unit) {
                 Text("When your bank's app reports a purchase, Tracker shows one alert with what's left to spend and clears the bank's.")
                 Text("Android will ask you to let Tracker read notifications. It only looks at your bank apps, and what it reads stays on this phone.", color = soft)
                 Text("Keep purchase alerts on in each bank's app. Tracker gets them from there.", color = soft)
+                BalancesSwitch()
                 Button(onClick = { openAccess(c) }, Modifier.fillMaxWidth()) { Text("Turn on") }
                 TextButton(onClick = onClose, Modifier.fillMaxWidth()) { Text("Not now") }
             } else {
@@ -65,6 +67,7 @@ fun AlertsSheet(granted: Boolean, onClose: () -> Unit) {
                     }
                     Switch(checked = replace, onCheckedChange = { replace = it; BankAlerts.setReplaces(c, it) })
                 }
+                BalancesSwitch()
                 banks.forEach { (pkg, name) ->
                     OutlinedButton(onClick = { openBank(c, pkg) }, Modifier.fillMaxWidth()) { Text("Set $name to silent") }
                 }
@@ -78,6 +81,17 @@ fun AlertsSheet(granted: Boolean, onClose: () -> Unit) {
                 TextButton(onClick = onClose, Modifier.fillMaxWidth()) { Text("Done") }
             }
         }
+    }
+}
+
+/** The quiet one with his balances. Swiping it away only lasts until morning, so this turns it off for good. */
+@Composable
+private fun BalancesSwitch() {
+    val c = LocalContext.current
+    var on by remember { mutableStateOf(Balances.on(c)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Balances in the notification panel", Modifier.weight(1f).padding(end = 12.dp))
+        Switch(checked = on, onCheckedChange = { on = it; Balances.setOn(c, it) })
     }
 }
 

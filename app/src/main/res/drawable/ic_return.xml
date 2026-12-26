@@ -1,0 +1,6 @@
+<!-- Something to send back, or a refund. One flat shape, so Android can color it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M10,4.200v4.300h4.500a6,6 0,0 1,0 12H7v-2.700h7.500a3.300,3.300 0,0 0,0 -6.600H10v4.300L3.200,9.850z" />
+</vector>

@@ -131,8 +131,19 @@ object BankText {
 
     private fun dayBefore(day: String) = java.time.LocalDate.parse(day).minusDays(1).toString()
 
-    /** What's left once the charges the page hasn't seen yet are taken off. */
-    fun left(page: Double, waiting: List<Told>): Double = page - waiting.filterNot { it.envelope }.sumOf { it.amount }
+    /**
+     * What's left once the charges the page hasn't seen yet are taken off. Groceries and gas come out of their own
+     * money first ([needs]: what the page says is left of each), and only what goes past it comes off this number.
+     */
+    fun left(page: Double, waiting: List<Told>, charges: List<Charge> = emptyList(), needs: Map<String, Double> = emptyMap()): Double =
+        page - waiting.filterNot { it.envelope }.sumOf { it.amount } -
+            waiting.filter { it.envelope }.groupBy { kind(it.merchant, charges) }.entries.sumOf { (k, l) ->
+                val left = needs[k] ?: return@sumOf 0.0
+                hit(left, l.sumOf { it.amount })
+            }
+
+    /** How much of a purchase goes past what its budget has left. Below zero, all of it does. */
+    fun hit(left: Double, amount: Double): Double = maxOf(0.0, amount - left) - maxOf(0.0, -left)
 
     /** Whether the wallet's newest charge is one he was already told about. His share can be smaller, a tip can add to it. */
     fun alreadyTold(told: List<Told>, merchant: String, amount: Double?): Boolean = told.any {

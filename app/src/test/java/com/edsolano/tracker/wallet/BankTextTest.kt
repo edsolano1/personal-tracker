@@ -96,6 +96,30 @@ class BankTextTest {
         assertEquals(353.56, BankText.left(372.0, w), 0.001)
     }
 
+    /** $200 for groceries: the part past it comes off his number, whatever was over already, and gas has its own. */
+    @Test fun aBrokenBudgetComesOffRightAway() {
+        val needs = mapOf("Groceries" to 200.0, "Gas" to 50.0)
+        fun left(needs: Map<String, Double>, vararg t: Told) = BankText.left(400.0, t.toList(), emptyList(), needs)
+        val trip = told("Safeway", 230.5, env = true)
+        assertEquals(400.0, left(needs, told("Safeway", 180.0, env = true)), 0.001)
+        assertEquals(369.5, left(needs, trip), 0.001)
+        assertEquals(369.5, left(needs, told("Safeway", 130.5, env = true), told("Kroger", 100.0, env = true)), 0.001)
+        assertEquals(369.5 - 50 - 12.25, left(needs, trip, told("Chevron", 100.0, env = true), told("In-N-Out", 12.25)), 0.001)
+        // Already $10 over on the page, which its own number has counted.
+        assertEquals(390.0, left(mapOf("Groceries" to -10.0), told("Safeway", 10.0, env = true)), 0.001)
+        assertEquals(30.5, BankText.hit(200.0, 230.5), 0.001)
+        assertEquals(0.0, BankText.hit(200.0, 200.0), 0.001)
+        assertEquals(12.0, BankText.hit(-10.0, 12.0), 0.001)
+        // The page didn't say what's left, so nothing is guessed.
+        assertEquals(400.0, left(emptyMap(), trip), 0.001)
+    }
+
+    @Test fun eachKindOfAlertHasItsOwnPicture() {
+        assertEquals(Occasion.HIT, Occasion.of("hit"))
+        assertEquals(Occasion.BALANCE, Occasion.of("something new"))
+        assertEquals(Occasion.entries.size, Occasion.entries.map { it.icon }.toSet().size)
+    }
+
     @Test fun groceriesAndGasHaveTheirOwnMoney() {
         assertTrue(BankText.envelope("Chevron", emptyList()))
         assertFalse(BankText.envelope("In-N-Out", emptyList()))

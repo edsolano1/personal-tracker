@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Personal Tracker</string>
     <string name="widget_name">Wallet</string>
+    <string name="note_wallet">Wallet</string>
+    <string name="note_accounts">In accounts</string>
     <string name="widget_about">What\'s left until payday</string>
 </resources>

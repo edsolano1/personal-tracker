@@ -13,7 +13,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.edsolano.tracker.MainActivity
-import com.edsolano.tracker.R
 import com.edsolano.tracker.widget.Recent
 import com.edsolano.tracker.widget.WalletNow
 import com.edsolano.tracker.widget.WalletWidget
@@ -77,6 +76,7 @@ object BankAlerts {
             prefs(c).edit().putString("page", json).apply()
         }
         WalletWidget.refresh(c)
+        Balances.show(c)
     }
 
     /** The page's last five, with their pictures, for the widget (his ask, 2026-12-25). */
@@ -110,24 +110,46 @@ object BankAlerts {
         val o = runCatching { JSONObject(prefs(c).getString("page", null)!!) }.getOrNull() ?: return WalletNow(null, null, null)
         fun day(k: String) = runCatching { LocalDate.parse(o.getString(k)) }.getOrNull()
         val from = day("from")
-        val new = told(c).filter { System.currentTimeMillis() - it.at < 2 * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
-        val waiting = BankText.waiting(new, charges(c))
-        val left = runCatching { BankText.left(o.getDouble("left"), waiting) }.getOrNull()
+        val waiting = BankText.waiting(recentlyTold(c, from), charges(c))
+        val left = runCatching { BankText.left(o.getDouble("left"), waiting, charges(c), needs(o)) }.getOrNull()
         return WalletNow(
             left, day("payday"), runCatching { OffsetDateTime.parse(o.getString("at")).toInstant() }.getOrNull(),
             WidgetText.recent(waiting.map { Recent(it.merchant, -it.amount, it.day) }, recent(c)),
         )
     }
 
-    /** What's left for groceries or gas, once the ones the page hasn't seen yet are taken off. */
-    private fun needLeft(c: Context, kind: String, waiting: List<Told>, charges: List<Charge>): Double? = runCatching {
-        val a = JSONObject(prefs(c).getString("page", null)!!).getJSONArray("needs")
-        val n = List(a.length()) { a.getJSONObject(it) }.first { it.getString("name") == kind }
-        n.getDouble("left") - waiting.filter { BankText.kind(it.merchant, charges) == kind }.sumOf { it.amount }
-    }.getOrNull()
+    private fun recentlyTold(c: Context, from: LocalDate?) =
+        told(c).filter { System.currentTimeMillis() - it.at < 2 * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
 
-    private fun charges(c: Context): List<Charge> = runCatching {
-        val a = JSONObject(prefs(c).getString("page", null)!!).getJSONArray("charges")
+    /**
+     * For the page, which hands over its own numbers: the purchases it hasn't seen yet, so it can count them the moment
+     * he opens it: [{id, m, a, d, k}], where k is "Groceries", "Gas" or "" (2026-12-26).
+     */
+    @Synchronized
+    fun waiting(c: Context, json: String): String = runCatching {
+        val o = JSONObject(json)
+        val charges = charges(o)
+        val out = JSONArray()
+        BankText.waiting(recentlyTold(c, runCatching { LocalDate.parse(o.getString("from")) }.getOrNull()), charges).forEach { t ->
+            out.put(
+                JSONObject().put("id", "bank-${t.at}").put("m", t.merchant).put("a", t.amount).put("d", t.day)
+                    .put("k", if (t.envelope) BankText.kind(t.merchant, charges).orEmpty() else ""),
+            )
+        }
+        out.toString()
+    }.getOrDefault("[]")
+
+    /** What the page says is left of groceries and of gas. Below zero is over. */
+    private fun needs(page: JSONObject): Map<String, Double> = runCatching {
+        val a = page.getJSONArray("needs")
+        List(a.length()) { a.getJSONObject(it) }.associate { it.getString("name") to it.getDouble("left") }
+    }.getOrDefault(emptyMap())
+
+    private fun charges(c: Context): List<Charge> =
+        runCatching { charges(JSONObject(prefs(c).getString("page", null)!!)) }.getOrDefault(emptyList())
+
+    private fun charges(page: JSONObject): List<Charge> = runCatching {
+        val a = page.getJSONArray("charges")
         List(a.length()) { i ->
             a.getJSONObject(i).run {
                 Charge(optString("id"), optString("m"), optString("raw"), -getDouble("a"), getString("d"), optString("c"))
@@ -162,6 +184,22 @@ object BankAlerts {
     @Synchronized
     fun alreadyTold(c: Context, merchant: String, amount: Double?): Boolean = BankText.alreadyTold(told(c), merchant, amount)
 
+    /**
+     * A budget he was already told he broke, by the bank's pop-up. When the wallet finds out hours later it's the same news,
+     * unless it's over by more.
+     */
+    @Synchronized
+    fun hitTold(c: Context, name: String, over: Double): Boolean = runCatching {
+        val h = JSONObject(prefs(c).getString("hits", "{}")!!).getJSONObject(name)
+        System.currentTimeMillis() - h.getLong("at") < 4 * DAY && over < h.getDouble("over") + 1
+    }.getOrDefault(false)
+
+    private fun saveHit(c: Context, name: String, over: Double) {
+        val all = runCatching { JSONObject(prefs(c).getString("hits", "{}")!!) }.getOrDefault(JSONObject())
+        all.put(name, JSONObject().put("over", over).put("at", System.currentTimeMillis()))
+        prefs(c).edit().putString("hits", all.toString()).apply()
+    }
+
     @Synchronized
     fun toldRecently(c: Context): Boolean = told(c).any { System.currentTimeMillis() - it.at < 2 * DAY }
 
@@ -191,7 +229,7 @@ object BankAlerts {
         if (buy == null) {
             // Not a purchase: the bank's pop-up stays. If its pop-ups are silenced, make sure
             // a fraud question or a declined card still makes noise.
-            if (silenced && BankText.urgent("$title $body")) post(c, id, title.ifBlank { bank }, body, bank, n.contentIntent)
+            if (silenced && BankText.urgent("$title $body")) post(c, id, title.ifBlank { bank }, body, bank, n.contentIntent, Occasion.BANK)
             return false
         }
 
@@ -201,22 +239,38 @@ object BankAlerts {
         val list = told(c) + Told(name, buy.amount, now, LocalDate.now().toString(), envelope, charges.map { it.id }.toSet())
 
         val waiting = BankText.waiting(list, charges)
-        val left = pageLeft(c)?.let { BankText.left(it, waiting) }
+        val needs = runCatching { needs(JSONObject(p.getString("page", null)!!)) }.getOrDefault(emptyMap())
+        val left = pageLeft(c)?.let { BankText.left(it, waiting, charges, needs) }
         val kind = if (envelope) BankText.kind(buy.merchant, charges) else null
-        val need = kind?.let { needLeft(c, it, waiting, charges) }
+        val need = kind?.let { k -> needs[k]?.minus(waiting.filter { BankText.kind(it.merchant, charges) == k }.sumOf { it.amount }) }
+        // This one broke its budget: the alert is about the hit, and tapping it goes to where he takes it.
+        val hit = need?.let { BankText.hit(it + buy.amount, buy.amount) }?.takeIf { it >= 1 }
+        val price = String.format(Locale.US, "$%,.2f", buy.amount)
+        if (kind != null && need != null && hit != null && left != null) {
+            val said = "$name $price\nWallet −${dollars(hit)}, ${if (left < 0) "−" else ""}${dollars(left)} left"
+            if (!post(c, id, "$kind is ${dollars(-need)} over", said, bank, n.contentIntent, Occasion.HIT, "over:$kind")) return false
+            saveHit(c, kind, -need)
+            return caught(c, list, "$name · $price")
+        }
         val text = when {
             left == null -> "Charged on $bank"
-            need != null && need < 0 -> "$kind is about ${dollars(-need)} over"
+            need != null && need < 0 -> "$kind is ${dollars(-need)} over"
             need != null -> "About ${dollars(need)} left for ${kind.lowercase()}"
             left < 0 && !envelope -> "About ${dollars(-left)} over your spending money"
             envelope -> "From groceries & gas. About ${dollars(maxOf(left, 0.0))} still left to spend"
             else -> "About ${dollars(left)} left to spend"
         }
-        val headline = "$name · ${String.format(Locale.US, "$%,.2f", buy.amount)}"
+        val headline = "$name · $price"
         if (!post(c, id, headline, text, bank, n.contentIntent)) return false
+        return caught(c, list, headline)
+    }
+
+    /** Told: remember it, and take it off the widget and the balances right away. */
+    private fun caught(c: Context, list: List<Told>, headline: String): Boolean {
         save(c, list)
-        p.edit().putString("lastCaught", headline).apply()
+        prefs(c).edit().putString("lastCaught", headline).apply()
         WalletWidget.refresh(c)
+        Balances.show(c)
         return replaces(c)
     }
 
@@ -227,16 +281,20 @@ object BankAlerts {
         post(c, 1, "Test store · $12.34", pageLeft(c)?.let { "About ${dollars(maxOf(it, 0.0))} left to spend" } ?: "This is only a test", "Test", null)
 
     /** False when Android wouldn't show it, so the bank's own pop-up is left in place. */
-    private fun post(c: Context, id: Int, title: String, text: String, bank: String, bankPage: PendingIntent?): Boolean {
+    private fun post(
+        c: Context, id: Int, title: String, text: String, bank: String, bankPage: PendingIntent?,
+        what: Occasion = Occasion.OUT, go: String = "charges",
+    ): Boolean {
         val m = NotificationManagerCompat.from(c)
         if (!m.areNotificationsEnabled()) return false
         if (m.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
-            c, 7000, Intent(c, MainActivity::class.java).putExtra("go", "charges"),
+            c, 7000 + (go.hashCode() and 0x1FF), Intent(c, MainActivity::class.java).putExtra("go", go),   // one for each place, so they don't overwrite each other
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(c, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
+            .setSmallIcon(what.icon)
+            .setColor(what.color)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

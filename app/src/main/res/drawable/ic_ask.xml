@@ -1,0 +1,6 @@
+<!-- A question for him. One flat shape, so Android can color it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M4,3h16a2,2 0,0 1,2 2v11a2,2 0,0 1,-2 2h-6l-5,4v-4H4a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2zM10.900,13.300v2.200h2.200v-2.200zM8.500,8.600h2.100a1.400,1.400 0,1 1,2.200 1.150c-1,0.700 -1.900,1.300 -1.900,2.750h2.100c0,-0.750 0.550,-1.100 1.250,-1.600A3.500,3.500 0,1 0,8.500 8.600z" />
+</vector>

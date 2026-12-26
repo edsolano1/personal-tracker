@@ -25,7 +25,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.edsolano.tracker.MainActivity
-import com.edsolano.tracker.R
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
@@ -177,6 +176,14 @@ object Wallet {
         @JavascriptInterface
         fun recent(json: String) = BankAlerts.recent(context, json)
 
+        /** What's in every account, for the notification panel (Balances). */
+        @JavascriptInterface
+        fun balances(json: String) = Balances.page(context, json)
+
+        /** Purchases the bank's app reported that the page's own numbers ([json]) don't have yet. */
+        @JavascriptInterface
+        fun waiting(json: String): String = BankAlerts.waiting(context, json)
+
         /** What needs him now (checking short, a bank to reconnect), each alerted once. */
         @JavascriptInterface
         fun notes(json: String) = Alerts.notes(context, json)
@@ -207,19 +214,19 @@ object Alerts {
 
         val headline = if (eyebrow.startsWith("Out")) "Out of spending money" else "$big ${eyebrow.lowercase()}"
         when {
-            pill.isNotBlank() && pill != lastPill -> notify(context, 1, pill, headline, "home")
+            pill.isNotBlank() && pill != lastPill -> notify(context, 1, pill, headline, "home", if (pill.startsWith("Over")) Occasion.HIT else Occasion.OUT)
             // Already announced the moment the bank reported it.
             first.isNotBlank() && first != lastFirst &&
                 BankAlerts.alreadyTold(context, first.substringBefore(" | "), first.split(" | ").getOrNull(1)?.let(::amount)) -> Unit
             first.isNotBlank() && first != lastFirst && !first.contains("+") ->
-                notify(context, 2, first.substringBefore(" | ") + " " + first.split(" | ").getOrElse(1) { "" }, headline, "charges")
+                notify(context, 2, first.substringBefore(" | ") + " " + first.split(" | ").getOrElse(1) { "" }, headline, "charges", Occasion.OUT)
             !BankAlerts.toldRecently(context) && amount(big) != null && amount(lastBig) != null && amount(big)!! < amount(lastBig)!! - 0.5 ->
-                notify(context, 2, "Spending money now $big", headline, "charges")
+                notify(context, 2, "Spending money now $big", headline, "charges", Occasion.OUT)
         }
     }
 
     /**
-     * The page's list of things worth an alert: [{id, title, text, go}]. Each id alerts once and has its
+     * The page's list of things worth an alert: [{id, title, text, go, kind}], where kind picks the picture (Occasion). Each id alerts once and has its
      * own spot in the shade, so two at once don't replace each other. One that's off the list was taken
      * care of, so its alert goes away. It only counts as told once Android really posted it.
      */
@@ -237,7 +244,9 @@ object Alerts {
         for (n in items) {
             val key = n.optString("id")
             if (key in told) continue
-            if (!notify(context, slot(key), n.optString("title"), n.optString("text"), n.optString("go"), once = true)) continue
+            // The bank's pop-up already said this budget broke, so it only gets remembered.
+            val said = n.optString("name").isNotEmpty() && BankAlerts.hitTold(context, n.optString("name"), n.optDouble("over", 0.0))
+            if (!said && !notify(context, slot(key), n.optString("title"), n.optString("text"), n.optString("go"), Occasion.of(n.optString("kind")), once = true)) continue
             told = ((told - now).toList().takeLast(80) + (told intersect now) + key).toSet()
             up = up + key
         }
@@ -253,7 +262,7 @@ object Alerts {
         val p = context.getSharedPreferences("wallet", Context.MODE_PRIVATE)
         if (ask.isBlank() || ask == p.getString("ask", null)) return
         p.edit().putString("ask", ask).apply()
-        notify(context, 3, ask, "Tap to answer in Money", "ask")
+        notify(context, 3, ask, "Tap to answer in Money", "ask", Occasion.ASK)
     }
 
     /**
@@ -278,7 +287,7 @@ object Alerts {
     }
 
     /** [go] is where tapping it lands in the wallet (see the page's walletGo): "home", "charges", "ask". */
-    private fun notify(context: Context, id: Int, title: String, text: String, go: String, once: Boolean = false): Boolean {
+    private fun notify(context: Context, id: Int, title: String, text: String, go: String, what: Occasion, once: Boolean = false): Boolean {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         // The page's own list is already told once each, so it doesn't wait its turn.
         if (!once && !fresh(context, id, title)) return false
@@ -287,7 +296,8 @@ object Alerts {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, Wallet.CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
+            .setSmallIcon(what.icon)
+            .setColor(what.color)
             .setContentTitle(title.trim())
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -316,6 +326,7 @@ class WalletCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
         delay(45_000) // long enough for the page to sign in, ask Monarch and report twice
         main.post { web?.destroy() }
         com.edsolano.tracker.widget.WalletWidget.refresh(applicationContext)
+        Balances.show(applicationContext)
         return Result.success()
     }
 }

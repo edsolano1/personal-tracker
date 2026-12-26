@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The balances notification, closed: his two numbers side by side. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/n_top" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:baselineAligned="false">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/note_wallet" android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Compat.Notification" android:textSize="12sp" android:includeFontPadding="false" />
+        <TextView android:id="@+id/n_wallet" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" android:textSize="21sp" android:textStyle="bold"
+            android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:layout_marginTop="2dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/note_accounts" android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Compat.Notification" android:textSize="12sp" android:includeFontPadding="false" />
+        <TextView android:id="@+id/n_total" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" android:textSize="21sp" android:textStyle="bold"
+            android:fontFeatureSettings="tnum" android:includeFontPadding="false" android:layout_marginTop="2dp" />
+    </LinearLayout>
+</LinearLayout>

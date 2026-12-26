@@ -1,1 +1,6 @@
-<resources><color name="launcher_bg">#15171C</color></resources>
+<resources>
+    <color name="launcher_bg">#15171C</color>
+    <!-- Minus on a notification; the night one is in values-night. -->
+    <color name="note_minus">#B3261E</color>
+    <color name="note_line">#1F000000</color>
+</resources>
