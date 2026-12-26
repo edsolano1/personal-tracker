@@ -40,7 +40,7 @@ object BankText {
     private const val AMT = "\\$\\s?(\\d[\\d,]*(?:\\.\\d{2})?)"
     private const val WHERE = "\\b(?:with|at|to)\\s+(.+)"
     private val PATTERNS = listOf(
-        // "You made a $18.44 transaction with IN-N-OUT on Dec 20"
+        // "You made a $12.40 transaction with IN-N-OUT on Dec 20"
         Regex("$AMT\\s+(?:[\\w-]+\\s+){0,4}?(?:transaction|purchase|charge)\\b[^$]{0,40}?$WHERE", RegexOption.IGNORE_CASE),
         // "Your debit card was used for $30.00 at X", "A purchase of $25.00 was made at X"
         Regex("\\b(?:transaction|purchase|charge|charged|spent|used)\\b[^$]{0,60}$AMT[^$]{0,40}?$WHERE", RegexOption.IGNORE_CASE),
@@ -81,7 +81,7 @@ object BankText {
         return null
     }
 
-    /** "MCDONALD'S F2411" reads as "Mcdonald's"; a name the bank already wrote nicely is left alone. */
+    /** "MCDONALD'S F1234" reads as "Mcdonald's"; a name the bank already wrote nicely is left alone. */
     private fun tidy(s: String): String {
         val t = s.trim().replace(Regex("\\s+[#*]?[A-Z]?\\d{3,}.*$"), "").trim(' ', '*', '#', ',')
         if (t != t.uppercase()) return t

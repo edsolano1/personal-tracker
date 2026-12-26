@@ -23,8 +23,8 @@ class BankTextTest {
         assertEquals(Purchase(merchant, amount), BankText.parse(title, body))
 
     @Test fun readsPurchases() {
-        reads("Chase", "You made a $18.44 transaction with IN-N-OUT on Dec 20, 2026 at 1:02 PM ET.", "In-N-Out", 18.44)
-        reads("Transaction alert", "Credit Card (...1111): You made a $7.84 transaction with MCDONALD'S F2411.", "Mcdonald's", 7.84)
+        reads("Chase", "You made a $12.40 transaction with IN-N-OUT on Dec 20, 2026 at 1:02 PM ET.", "In-N-Out", 12.40)
+        reads("Transaction alert", "Credit Card (...1111): You made a $8.15 transaction with MCDONALD'S F1234.", "Mcdonald's", 8.15)
         reads("Chase", "You made an online, phone, or mail transaction of $1,025.00 with AMAZON.COM on Dec 1", "Amazon.com", 1025.0)
         reads("", "Your $30.00 debit card transaction with Corner Cafe is more than the $0.00 amount in your settings", "Corner Cafe", 30.0)
         reads("Ally", "Your debit card ending in 1111 was used for $12.50 at Blue Door Books.", "Blue Door Books", 12.5)
@@ -35,7 +35,7 @@ class BankTextTest {
 
     /** Barclays reports a charge when it posts, days later, with the day it happened. */
     @Test fun lateReportsAreReadAndNotCountedTwice() {
-        val text = "Hi Pat, Your purchase on 3/14/2026 for $6.50 from CORNER CAFE #346692 was posted to your Card account. " +
+        val text = "Hi Pat, Your purchase on 3/14/2026 for $6.50 from CORNER CAFE #1234 was posted to your Card account. " +
             "As a reminder, you asked us to let you know when a purchase of more than $1.00 posts to your account."
         val buy = BankText.parse("New purchase activity", text)!!
         assertEquals(Purchase("Corner Cafe", 6.5, "2026-03-14"), buy)
@@ -89,12 +89,12 @@ class BankTextTest {
     private fun waiting(t: Told, vararg c: Charge) = BankText.waiting(listOf(t), c.toList()).size
 
     @Test fun chargeOnThePageSettlesItsAlert() {
-        assertEquals(0, waiting(told("In-N-Out", 18.44), charge("a", "In-N-Out Burger", 18.44)))
+        assertEquals(0, waiting(told("In-N-Out", 12.40), charge("a", "In-N-Out Burger", 12.40)))
         // A tip added afterward.
         assertEquals(0, waiting(told("Corner Cafe", 30.0), charge("a", "Corner Cafe", 36.0)))
         // The bank and Plaid can name a store differently; the exact amount is enough.
         assertEquals(0, waiting(told("SP Shop", 41.17), charge("a", "Logitech", 41.17)))
-        assertEquals(1, waiting(told("In-N-Out", 18.44), charge("a", "Dunkin'", 5.0)))
+        assertEquals(1, waiting(told("In-N-Out", 12.40), charge("a", "Dunkin'", 5.0)))
     }
 
     @Test fun oneChargeSettlesOnlyOneAlert() {
@@ -109,8 +109,8 @@ class BankTextTest {
     }
 
     @Test fun leftTakesOffOnlyWhatThePageHasNotSeen() {
-        val w = listOf(told("In-N-Out", 18.44), told("Chevron", 40.0, env = true))
-        assertEquals(353.56, BankText.left(372.0, w), 0.001)
+        val w = listOf(told("In-N-Out", 12.40), told("Chevron", 40.0, env = true))
+        assertEquals(359.60, BankText.left(372.0, w), 0.001)
     }
 
     /** $200 for groceries: the part past it comes off his number, whatever was over already, and gas has its own. */
@@ -146,9 +146,9 @@ class BankTextTest {
     }
 
     @Test fun laterCheckDoesntRepeatAnAlert() {
-        val t = listOf(told("In-N-Out", 18.44))
-        assertTrue(BankText.alreadyTold(t, "In-N-Out Burger", 9.22)) // his half
-        assertTrue(BankText.alreadyTold(t, "Something Else", 18.44))
+        val t = listOf(told("In-N-Out", 12.40))
+        assertTrue(BankText.alreadyTold(t, "In-N-Out Burger", 6.20)) // his half
+        assertTrue(BankText.alreadyTold(t, "Something Else", 12.40))
         assertFalse(BankText.alreadyTold(t, "In-N-Out", 40.0))
         assertFalse(BankText.alreadyTold(t, "Dunkin'", 5.0))
     }
