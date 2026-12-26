@@ -234,9 +234,12 @@ object BankAlerts {
         }
 
         val charges = charges(c)
+        val today = LocalDate.now().toString()
+        // Barclays can tell him days after the wallet already did.
+        if ((buy.day != null || bank == "Barclays") && (BankText.counted(buy, charges, today) || BankText.alreadyTold(told(c), buy.merchant, buy.amount))) return replaces(c)
         val name = BankText.past(buy.merchant, charges)?.merchant ?: buy.merchant
         val envelope = BankText.envelope(buy.merchant, charges)
-        val list = told(c) + Told(name, buy.amount, now, LocalDate.now().toString(), envelope, charges.map { it.id }.toSet())
+        val list = told(c) + Told(name, buy.amount, now, buy.day ?: today, envelope, charges.map { it.id }.toSet())
 
         val waiting = BankText.waiting(list, charges)
         val needs = runCatching { needs(JSONObject(p.getString("page", null)!!)) }.getOrDefault(emptyMap())

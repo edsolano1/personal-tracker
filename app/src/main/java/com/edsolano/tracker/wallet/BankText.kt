@@ -1,7 +1,7 @@
 package com.edsolano.tracker.wallet
 
-/** A purchase read out of a bank app's pop-up. */
-data class Purchase(val merchant: String, val amount: Double)
+/** A purchase read out of a bank app's pop-up. [day] is set when the bank says which day it was (yyyy-MM-dd): it can be days ago. */
+data class Purchase(val merchant: String, val amount: Double, val day: String? = null)
 
 /** A purchase he's already been told about, kept until the wallet page shows it too. */
 data class Told(val merchant: String, val amount: Double, val at: Long, val day: String, val envelope: Boolean, val known: Set<String>)
@@ -46,6 +46,9 @@ object BankText {
         Regex("\\b(?:transaction|purchase|charge|charged|spent|used)\\b[^$]{0,60}$AMT[^$]{0,40}?$WHERE", RegexOption.IGNORE_CASE),
     )
 
+    // Barclays waits until a charge posts, up to five days later: "Your purchase on 3/14/2026 for $6.50 from CORNER CAFE #1234 was posted to your ... account".
+    private val POSTED = Regex("\\bpurchase on (\\d{1,2})/(\\d{1,2})/(\\d{4}) for $AMT from (.+)", RegexOption.IGNORE_CASE)
+
     // Where the store's name stops.
     private val END = Regex(
         "\\s+(?:on\\s+(?:\\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)|using\\b|with your\\b|from your\\b|on your\\b|" +
@@ -59,6 +62,13 @@ object BankText {
         if (NOT_A_PURCHASE.containsMatchIn("$title\n$body")) return null
         for (raw in listOf(body, "$title $body")) {
             val text = raw.replace(Regex("\\s+"), " ")
+            POSTED.find(text)?.let { m ->
+                val (mo, d, y, a, rest) = m.destructured
+                val merchant = tidy(END.find(rest)?.let { rest.substring(0, it.range.first) } ?: rest)
+                val amount = a.replace(",", "").toDoubleOrNull() ?: 0.0
+                val day = runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()).toString() }.getOrNull()
+                if (day != null && amount > 0 && merchant.length in 2..60) return Purchase(merchant, amount, day)
+            }
             for (p in PATTERNS) {
                 val m = p.find(text) ?: continue
                 val amount = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
@@ -91,6 +101,17 @@ object BankText {
 
     /** The name and category this store had last time, so the alert matches the wallet. */
     fun past(name: String, charges: List<Charge>): Charge? = charges.firstOrNull { it.spent > 0 && isStore(it, name) }
+
+    /**
+     * A bank that reports late can be behind the wallet. True when the wallet already counted this one, so it isn't
+     * announced or taken off a second time. With no day to go by, the same store and amount in the last week is it.
+     */
+    fun counted(buy: Purchase, charges: List<Charge>, today: String): Boolean {
+        val day = java.time.LocalDate.parse(buy.day ?: today)
+        val from = day.minusDays(if (buy.day == null) 7 else 2).toString()
+        val to = day.plusDays(if (buy.day == null) 0 else 5).toString()
+        return charges.any { Math.abs(it.spent - buy.amount) < 0.005 && it.day in from..to && isStore(it, buy.merchant) }
+    }
 
     private val GAS_OR_GROCERIES = Regex(
         "\\b(fry'?s|safeway|albertsons|kroger|trader joe|sprouts|whole foods|aldi|winco|costco|sam'?s club|" +

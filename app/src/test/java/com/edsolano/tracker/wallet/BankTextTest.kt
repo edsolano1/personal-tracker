@@ -33,17 +33,34 @@ class BankTextTest {
         reads("Card", "You spent $20 at Joe's Pizza", "Joe's Pizza", 20.0)
     }
 
+    /** Barclays reports a charge when it posts, days later, with the day it happened. */
+    @Test fun lateReportsAreReadAndNotCountedTwice() {
+        val text = "Hi Pat, Your purchase on 3/14/2026 for $6.50 from CORNER CAFE #346692 was posted to your Card account. " +
+            "As a reminder, you asked us to let you know when a purchase of more than $1.00 posts to your account."
+        val buy = BankText.parse("New purchase activity", text)!!
+        assertEquals(Purchase("Corner Cafe", 6.5, "2026-03-14"), buy)
+        fun counted(c: Charge, b: Purchase = buy) = BankText.counted(b, listOf(c), "2026-03-19")
+        assertTrue(counted(charge("a", "Corner Cafe", 6.5, "2026-03-14")))
+        assertTrue(counted(charge("a", "Corner Cafe", 6.5, "2026-03-15")))
+        assertFalse(counted(charge("a", "Corner Cafe", 6.5, "2026-03-02")))
+        assertFalse(counted(charge("a", "Corner Cafe", 7.5, "2026-03-14")))
+        assertFalse(counted(charge("a", "Another Store", 6.5, "2026-03-14")))
+        // No day in the message: the last week.
+        assertTrue(counted(charge("a", "Corner Cafe", 6.5, "2026-03-14"), Purchase("Corner Cafe", 6.5)))
+        assertFalse(counted(charge("a", "Corner Cafe", 6.5, "2026-03-09"), Purchase("Corner Cafe", 6.5)))
+    }
+
     @Test fun leavesEverythingElseAlone() {
         listOf(
             "Did you make a $500.00 purchase at BIG STORE? Reply YES or NO",
             "Your $50.00 transaction with BIG STORE was declined",
             "Suspicious charge of $50.00 at BIG STORE",
             "Pat sent you $28.00 with Zelle",
-            "Your $426.24 payment to your credit card is scheduled",
+            "Your $250.00 payment to your credit card is scheduled",
             "Refund of $20.00 for your purchase at BIG STORE",
             "Earn 5% on a $50.00 purchase at BIG STORE",
-            "Your statement is ready. Balance $1,124.53",
-            "Direct deposit of $1,986.71 posted to your account",
+            "Your statement is ready. Balance $1,000.00",
+            "Direct deposit of $1,500.00 posted to your account",
             "Your one-time passcode is 123456",
             "Your account balance is below $100.00",
             "You withdrew $40.00 at an ATM",
