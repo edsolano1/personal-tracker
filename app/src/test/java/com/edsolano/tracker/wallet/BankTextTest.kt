@@ -50,6 +50,58 @@ class BankTextTest {
         assertFalse(counted(charge("a", "Corner Cafe", 6.5, "2026-03-09"), Purchase("Corner Cafe", 6.5)))
     }
 
+    @Test fun readsTapToPay() {
+        fun tap(body: String, title: String = "Some Card") = BankText.tap(title, body)
+        assertEquals(Purchase("Corner Cafe", 12.4), tap("CORNER CAFE $12.40"))
+        assertEquals(Purchase("Corner Cafe", 12.4), tap("CORNER CAFE #1234 USD 12.40"))
+        assertEquals(Purchase("Corner Cafe", 12.4), tap("CORNER CAFE\n$12.40"))
+        assertEquals(Purchase("Corner Cafe", 12.4), tap("$12.40\nCORNER CAFE"))
+        assertEquals(Purchase("Corner Cafe", 12.4), tap("Corner Cafe: US$12.40"))
+        assertEquals(Purchase("Corner Cafe", 1012.4), tap("You paid $1,012.40 at CORNER CAFE on Dec 20"))
+        assertEquals(Purchase("7-Eleven", 2.0), tap("7-ELEVEN 34567 $2.00", "Visa •••• 1111"))
+        listOf(
+            "Refund CORNER CAFE $12.40", "CORNER CAFE $12.40 declined", "Earn $5.00", "Get $10.00", "New buds for $99.99",
+            "5% cash back on $100.00", "$12.40", "CORNER CAFE $12.40\nBOOK STORE $5.00", "Your card was added", "Did you pay CORNER CAFE $12.40?",
+            "Payment canceled CORNER CAFE $12.40", "Your limit is $500.00",
+        ).forEach { assertNull(it, tap(it)) }
+    }
+
+    /** Tap to pay and then the card's own app: one purchase. */
+    @Test fun aTapIsNotCountedTwice() {
+        val min = 60_000L
+        val a = told("Corner Cafe", 12.4).copy(at = 0, from = setOf(BankText.TAP))
+        fun twin(m: String, amount: Double, from: String, now: Long, t: Told = a) = BankText.twin(listOf(t), Purchase(m, amount), from, now)
+        assertEquals(a, twin("CORNER CAFE", 12.4, "Chase", 5 * min))
+        assertEquals(a, twin("CORNER CAFE", 12.4, "Chase", 600 * min))
+        assertEquals(a, twin("TST*CCAFE", 12.4, "Chase", 5 * min))
+        assertNull(twin("TST*CCAFE", 12.4, "Chase", 60 * min))
+        assertNull(twin("Corner Cafe", 12.4, "Chase", 3000 * min))
+        assertNull(twin("Corner Cafe", 13.4, "Chase", 5 * min))
+        // Two taps for the same amount are two purchases, and so is a third thing once both apps have reported it.
+        assertNull(twin("Corner Cafe", 12.4, BankText.TAP, 5 * min))
+        assertNull(twin("Corner Cafe", 12.4, "Chase", 5 * min, a.copy(from = setOf(BankText.TAP, "Chase"))))
+        assertEquals("Chase", BankText.twin(listOf(a.copy(from = setOf("Chase"))), Purchase("Corner Cafe", 12.4), BankText.TAP, min)?.from?.single())
+    }
+
+    @Test fun aGasPumpsHoldIsNotAPurchase() {
+        assertTrue(BankText.hold(1.0, "Gas"))
+        assertTrue(BankText.hold(175.0, "Gas"))
+        assertFalse(BankText.hold(38.27, "Gas"))
+        assertFalse(BankText.hold(40.0, "Gas"))
+        assertFalse(BankText.hold(100.0, "Groceries"))
+    }
+
+    @Test fun aStoresPumpIsGasNotGroceries() {
+        val food = listOf(charge("a", "Costco", 90.0, cat = "Groceries"))
+        assertEquals("Gas", BankText.kind("COSTCO GAS", food))
+        assertEquals("Costco Gas", BankText.name("Costco Gas", food))
+        assertEquals("Groceries", BankText.kind("COSTCO WHSE", food))
+        assertEquals("Costco", BankText.name("COSTCO WHSE", food))
+        val both = food + charge("b", "Costco Gas", 30.0, cat = "Gas")
+        assertEquals("Gas", BankText.kind("Costco Gas", both))
+        assertEquals("Groceries", BankText.kind("Costco", both.reversed()))
+    }
+
     @Test fun leavesEverythingElseAlone() {
         listOf(
             "Did you make a $500.00 purchase at BIG STORE? Reply YES or NO",
@@ -70,6 +122,7 @@ class BankTextTest {
     @Test fun onlyBankApps() {
         assertEquals("Chase", BankText.bank("com.chase.sig.android"))
         assertEquals("Ally", BankText.bank("com.ally.MobileBanking"))
+        assertEquals(BankText.TAP, BankText.bank("com.samsung.android.spay"))
         assertNull(BankText.bank("com.samsung.android.messaging"))
         assertNull(BankText.bank("com.google.android.gm"))
     }

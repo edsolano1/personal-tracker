@@ -32,6 +32,21 @@ class BalancesTest {
         }
     }
 
+    /** The lock screen gets the short one, and his accounts are never the one that's up there. */
+    @Test fun lockedOnlyTheWalletShows() {
+        fun which(on: Boolean = true, lock: Boolean = true, locked: Boolean, gone: String? = null, goneLock: String? = null) =
+            Balances.which(on, lock, locked, gone, goneLock, "2026-01-05")
+        assertEquals(Balances.Which.LOCK, which(locked = true))
+        assertEquals(Balances.Which.FULL, which(locked = false))
+        assertEquals(Balances.Which.FULL, which(lock = false, locked = true))   // that one hides itself there
+        assertEquals(Balances.Which.LOCK, which(on = false, locked = true))
+        assertEquals(Balances.Which.NONE, which(on = false, locked = false))
+        assertEquals(Balances.Which.LOCK, which(locked = true, gone = "2026-01-05"))
+        assertEquals(Balances.Which.NONE, which(locked = false, gone = "2026-01-05"))
+        assertEquals(Balances.Which.FULL, which(locked = false, gone = "2026-01-04"))
+        assertEquals(Balances.Which.FULL, which(locked = false, goneLock = "2026-01-05"))
+    }
+
     @Test fun aBadPageNeverReplacesAGoodOne() {
         assertNull(Balances.read(null))
         assertNull(Balances.read("nope"))

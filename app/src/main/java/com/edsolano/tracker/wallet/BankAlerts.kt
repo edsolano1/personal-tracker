@@ -29,7 +29,8 @@ import kotlin.math.roundToInt
 /**
  * Spending alerts the moment his bank knows (his ask, 2026-12-20). Plaid can be hours behind,
  * but the bank's app pops up on the phone right away. This reads that pop-up, posts one alert
- * with what's left to spend, and clears the bank's. Everything stays on the phone.
+ * with what's left to spend, and clears the bank's. Samsung Wallet's pop-up is read the same way, since
+ * Barclays only reports a purchase days later (2026-12-26). Everything stays on the phone.
  */
 object BankAlerts {
     const val CHANNEL = "spend"
@@ -57,6 +58,10 @@ object BankAlerts {
         prefs(c).getStringSet("banks", emptySet()).orEmpty().mapNotNull { p -> BankText.bank(p)?.let { p to it } }.toMap()
 
     fun lastCaught(c: Context): String? = prefs(c).getString("lastCaught", null)
+
+    /** The last tap to pay it read, and one it couldn't, word for word, so its wording can be added. */
+    fun lastTap(c: Context): String? = prefs(c).getString("lastTap", null)
+    fun unreadTap(c: Context): String? = prefs(c).getString("unreadTap", null)
 
     fun start(c: Context) {
         c.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -119,7 +124,7 @@ object BankAlerts {
     }
 
     private fun recentlyTold(c: Context, from: LocalDate?) =
-        told(c).filter { System.currentTimeMillis() - it.at < 2 * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
+        told(c).filter { System.currentTimeMillis() - it.at < (if (BankText.TAP in it.from) 5 else 2) * DAY && (from == null || !LocalDate.parse(it.day).isBefore(from)) }
 
     /**
      * For the page, which hands over its own numbers: the purchases it hasn't seen yet, so it can count them the moment
@@ -157,24 +162,25 @@ object BankAlerts {
         }
     }.getOrDefault(emptyList())
 
-    // ---- purchases already announced (kept 4 days: long enough for Plaid to catch up) ----
+    // ---- purchases already announced (kept 4 days: long enough for Plaid to catch up, 6 for a tap, since Barclays is slower) ----
 
     private fun told(c: Context): List<Told> = runCatching {
         val a = JSONArray(prefs(c).getString("told", "[]"))
         List(a.length()) { i ->
             a.getJSONObject(i).run {
                 val k = getJSONArray("known")
-                Told(getString("m"), getDouble("a"), getLong("at"), getString("d"), getBoolean("e"), List(k.length()) { k.getString(it) }.toSet())
+                Told(getString("m"), getDouble("a"), getLong("at"), getString("d"), getBoolean("e"), List(k.length()) { k.getString(it) }.toSet(),
+                    optJSONArray("from")?.let { f -> List(f.length()) { f.getString(it) }.toSet() }.orEmpty())
             }
         }
-    }.getOrDefault(emptyList()).filter { System.currentTimeMillis() - it.at < 4 * DAY }
+    }.getOrDefault(emptyList()).filter { System.currentTimeMillis() - it.at < (if (BankText.TAP in it.from) 6 else 4) * DAY }
 
     private fun save(c: Context, list: List<Told>) {
         val a = JSONArray()
         list.takeLast(60).forEach { t ->
             a.put(
                 JSONObject().put("m", t.merchant).put("a", t.amount).put("at", t.at).put("d", t.day)
-                    .put("e", t.envelope).put("known", JSONArray(t.known.toList())),
+                    .put("e", t.envelope).put("known", JSONArray(t.known.toList())).put("from", JSONArray(t.from.toList())),
             )
         }
         prefs(c).edit().putString("told", a.toString()).apply()
@@ -191,12 +197,15 @@ object BankAlerts {
     @Synchronized
     fun hitTold(c: Context, name: String, over: Double): Boolean = runCatching {
         val h = JSONObject(prefs(c).getString("hits", "{}")!!).getJSONObject(name)
-        System.currentTimeMillis() - h.getLong("at") < 4 * DAY && over < h.getDouble("over") + 1
+        // A new paycheck starts its budgets over.
+        h.optString("from") == paycheck(c) && System.currentTimeMillis() - h.getLong("at") < 6 * DAY && over < h.getDouble("over") + 1
     }.getOrDefault(false)
+
+    private fun paycheck(c: Context) = runCatching { JSONObject(prefs(c).getString("page", null)!!).optString("from") }.getOrDefault("")
 
     private fun saveHit(c: Context, name: String, over: Double) {
         val all = runCatching { JSONObject(prefs(c).getString("hits", "{}")!!) }.getOrDefault(JSONObject())
-        all.put(name, JSONObject().put("over", over).put("at", System.currentTimeMillis()))
+        all.put(name, JSONObject().put("over", over).put("at", System.currentTimeMillis()).put("from", paycheck(c)))
         prefs(c).edit().putString("hits", all.toString()).apply()
     }
 
@@ -225,8 +234,10 @@ object BankAlerts {
         p.edit().putStringSet("done", (done + "$key@${sbn.postTime}").toSet()).apply()
         val id = "$key@${sbn.postTime}".hashCode()
 
-        val buy = BankText.parse(title, body)
+        val tap = bank == BankText.TAP
+        val buy = if (tap) BankText.tap(title, body) else BankText.parse(title, body)
         if (buy == null) {
+            if (tap && "$" in "$title $body") p.edit().putString("unreadTap", "$title\n$body".trim().take(300)).apply()
             // Not a purchase: the bank's pop-up stays. If its pop-ups are silenced, make sure
             // a fraud question or a declined card still makes noise.
             if (silenced && BankText.urgent("$title $body")) post(c, id, title.ifBlank { bank }, body, bank, n.contentIntent, Occasion.BANK)
@@ -237,9 +248,21 @@ object BankAlerts {
         val today = LocalDate.now().toString()
         // Barclays can tell him days after the wallet already did.
         if ((buy.day != null || bank == "Barclays") && (BankText.counted(buy, charges, today) || BankText.alreadyTold(told(c), buy.merchant, buy.amount))) return replaces(c)
-        val name = BankText.past(buy.merchant, charges)?.merchant ?: buy.merchant
+        // Read late, after the app was away: the wallet may have it already.
+        if (now - sbn.postTime > 10 * 60_000L) {
+            val then = java.time.Instant.ofEpochMilli(sbn.postTime).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            if (BankText.counted(buy.copy(day = buy.day ?: then), charges, today)) return replaces(c)
+        }
+        // Both of them report a tap with a bank card. It's one purchase.
+        val before = told(c)
+        BankText.twin(before, buy, bank, now)?.let { t ->
+            save(c, before.map { if (it === t) it.copy(from = it.from + bank) else it })
+            return replaces(c)
+        }
+        if (tap && BankText.hold(buy.amount, BankText.kind(buy.merchant, charges))) return false
+        val name = BankText.name(buy.merchant, charges)
         val envelope = BankText.envelope(buy.merchant, charges)
-        val list = told(c) + Told(name, buy.amount, now, buy.day ?: today, envelope, charges.map { it.id }.toSet())
+        val list = before + Told(name, buy.amount, now, buy.day ?: today, envelope, charges.map { it.id }.toSet(), setOf(bank))
 
         val waiting = BankText.waiting(list, charges)
         val needs = runCatching { needs(JSONObject(p.getString("page", null)!!)) }.getOrDefault(emptyMap())
@@ -253,7 +276,7 @@ object BankAlerts {
             val said = "$name $price\nWallet −${dollars(hit)}, ${if (left < 0) "−" else ""}${dollars(left)} left"
             if (!post(c, id, "$kind is ${dollars(-need)} over", said, bank, n.contentIntent, Occasion.HIT, "over:$kind")) return false
             saveHit(c, kind, -need)
-            return caught(c, list, "$name · $price")
+            return caught(c, list, "$name · $price", tap)
         }
         val text = when {
             left == null -> "Charged on $bank"
@@ -265,13 +288,13 @@ object BankAlerts {
         }
         val headline = "$name · $price"
         if (!post(c, id, headline, text, bank, n.contentIntent)) return false
-        return caught(c, list, headline)
+        return caught(c, list, headline, tap)
     }
 
     /** Told: remember it, and take it off the widget and the balances right away. */
-    private fun caught(c: Context, list: List<Told>, headline: String): Boolean {
+    private fun caught(c: Context, list: List<Told>, headline: String, tap: Boolean): Boolean {
         save(c, list)
-        prefs(c).edit().putString("lastCaught", headline).apply()
+        prefs(c).edit().putString("lastCaught", headline).apply { if (tap) putString("lastTap", headline).remove("unreadTap") }.apply()
         WalletWidget.refresh(c)
         Balances.show(c)
         return replaces(c)

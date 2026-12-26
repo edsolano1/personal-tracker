@@ -50,7 +50,7 @@ fun AlertsSheet(granted: Boolean, onClose: () -> Unit) {
             Text("Instant spending alerts", style = MaterialTheme.typography.titleLarge)
             if (!granted) {
                 Text("When your bank's app reports a purchase, Tracker shows one alert with what's left to spend and clears the bank's.")
-                Text("Android will ask you to let Tracker read notifications. It only looks at your bank apps, and what it reads stays on this phone.", color = soft)
+                Text("Android will ask you to let Tracker read notifications. It only looks at your bank apps and Samsung Wallet, and what it reads stays on this phone.", color = soft)
                 Text("Keep purchase alerts on in each bank's app. Tracker gets them from there.", color = soft)
                 BalancesSwitch()
                 Button(onClick = { openAccess(c) }, Modifier.fillMaxWidth()) { Text("Turn on") }
@@ -60,6 +60,8 @@ fun AlertsSheet(granted: Boolean, onClose: () -> Unit) {
                 var tested by remember { mutableStateOf<Boolean?>(null) }
                 val banks = BankAlerts.banks(c)
                 Text("On. " + (BankAlerts.lastCaught(c)?.let { "Last purchase: $it" } ?: "Waiting for your next purchase."))
+                Text("Tap to pay: " + (BankAlerts.lastTap(c) ?: "waiting for your first tap"))
+                BankAlerts.unreadTap(c)?.let { Text("Couldn't read: $it", color = soft, style = small) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Clear the bank's pop-up")
@@ -92,6 +94,11 @@ private fun BalancesSwitch() {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Balances in the notification panel", Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = on, onCheckedChange = { on = it; Balances.setOn(c, it) })
+    }
+    var lock by remember { mutableStateOf(Balances.onLock(c)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Wallet number on the lock screen", Modifier.weight(1f).padding(end = 12.dp))
+        Switch(checked = lock, onCheckedChange = { lock = it; Balances.setOnLock(c, it) })
     }
 }
 
