@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PersonalTracker"
-include(":app")
+include(":app", ":wear")

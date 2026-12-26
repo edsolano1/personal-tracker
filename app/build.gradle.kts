@@ -12,8 +12,8 @@ android {
         applicationId = "com.edsolano.tracker"
         minSdk = 31
         targetSdk = 35
-        versionCode = 44
-        versionName = "0.21.0"
+        versionCode = 45
+        versionName = "0.22.0"
     }
 
     // A fixed debug key, committed on purpose, so every CI build is signed the
@@ -30,6 +30,9 @@ android {
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("debug") }
     }
+
+    // What the watch app needs too.
+    sourceSets["main"].java.srcDir(rootProject.file("shared"))
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -52,6 +55,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

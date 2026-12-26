@@ -47,6 +47,12 @@ object WidgetText {
         }
     }
 
+    /** The same, short enough for the watch. */
+    fun payday(now: WalletNow, today: LocalDate = LocalDate.now()): String {
+        val n = ChronoUnit.DAYS.between(today, now.payday ?: return "")
+        return if (n <= 0) "Payday" else if (n == 1L) "1 day to payday" else "$n days to payday"
+    }
+
     fun day(day: String, today: LocalDate = LocalDate.now()): String {
         val d = runCatching { LocalDate.parse(day) }.getOrNull() ?: return ""
         return when (ChronoUnit.DAYS.between(d, today)) {

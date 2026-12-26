@@ -13,9 +13,11 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.edsolano.tracker.MainActivity
+import com.edsolano.tracker.widget.Need
 import com.edsolano.tracker.widget.Recent
 import com.edsolano.tracker.widget.WalletNow
 import com.edsolano.tracker.widget.WalletWidget
+import com.edsolano.tracker.widget.WatchNote
 import com.edsolano.tracker.widget.WidgetPics
 import com.edsolano.tracker.widget.WidgetText
 import org.json.JSONArray
@@ -82,6 +84,7 @@ object BankAlerts {
         }
         WalletWidget.refresh(c)
         Balances.show(c)
+        Watch.send(c)
     }
 
     /** The page's last five, with their pictures, for the widget (his ask, 2026-12-25). */
@@ -96,6 +99,7 @@ object BankAlerts {
             prefs(c).edit().putString("recent", out.toString()).apply()
         }
         WalletWidget.refresh(c, force = true)
+        Watch.send(c)
     }
 
     /** From the page; before it has sent its own list, the newest charges it told the alerts about. */
@@ -121,6 +125,17 @@ object BankAlerts {
             left, day("payday"), runCatching { OffsetDateTime.parse(o.getString("at")).toInstant() }.getOrNull(),
             WidgetText.recent(waiting.map { Recent(it.merchant, -it.amount, it.day) }, recent(c)),
         )
+    }
+
+    /** The same for his watch, with the ring and what's left of groceries and gas. Null until the page has been read. */
+    fun watch(c: Context): WatchNote? {
+        val o = runCatching { JSONObject(prefs(c).getString("page", null)!!) }.getOrNull() ?: return null
+        val now = now(c)
+        val left = now.left ?: return null
+        val charges = charges(c)
+        val waiting = BankText.waiting(recentlyTold(c, runCatching { LocalDate.parse(o.getString("from")) }.getOrNull()), charges)
+        val spent = waiting.groupBy { BankText.kind(it.merchant, charges) }.mapValues { (_, l) -> l.sumOf { it.amount } }
+        return WatchNote(now, maxOf(o.optDouble("of", left), left), needs(o).map { (name, n) -> Need(name, n - (spent[name] ?: 0.0)) })
     }
 
     private fun recentlyTold(c: Context, from: LocalDate?) =
@@ -297,6 +312,7 @@ object BankAlerts {
         prefs(c).edit().putString("lastCaught", headline).apply { if (tap) putString("lastTap", headline).remove("unreadTap") }.apply()
         WalletWidget.refresh(c)
         Balances.show(c)
+        Watch.send(c)
         return replaces(c)
     }
 
