@@ -1,0 +1,22 @@
+name: Post the newest app
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest app-debug.apk version.txt --title "Latest build" --notes "versionCode $(cat version.txt)" --target "$GITHUB_SHA"
